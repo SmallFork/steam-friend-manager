@@ -1,0 +1,2028 @@
+// ==UserScript==
+// @name         Steam 好友管理器
+// @namespace    steam-friend-manager
+// @version      1.0
+// @description  在 Steam 好友页面增强展示好友天数、地理国家/地区（SVG旗帜）、VAC封禁状态、最近在线时间以及在线状态。提供两个精美的浮窗：一个用于控制与配置，另一个为深度分析大盘列表。新增家庭组浮窗，展示家庭组信息、贡献分布图和入库动态。
+// @author       SmallFork & SmallRob & Antigravity
+// @license      MIT
+// @match        https://steamcommunity.com/*/friends*
+// @connect      api.steampowered.com
+// @connect      steampowered.com
+// @connect      steamcommunity.com
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addStyle
+// @grant        GM_setClipboard
+// @run-at       document-idle
+// @tag          Steam
+// @tag          games
+// @icon         https://store.steampowered.com/favicon.ico
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    // ==================== SVG 图标 (精致笔画风格) ====================
+    const _S = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+    const ICONS = {
+        friend: `<svg class="sfd-svg" ${_S}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+        user: `<svg class="sfd-svg" ${_S}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+        game: `<svg class="sfd-svg" ${_S}><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12h.01"/><path d="M17 10h.01"/><path d="M17 14h.01"/><path d="M7 12h4"/><path d="M9 10v4"/></svg>`,
+        globe: `<svg class="sfd-svg" ${_S}><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+        close: `<svg class="sfd-svg" ${_S}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+        copy: `<svg class="sfd-svg" ${_S}><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+        chevronDown: `<svg class="sfd-svg" ${_S}><polyline points="6 9 12 15 18 9"/></svg>`,
+        chevronUp: `<svg class="sfd-svg" ${_S}><polyline points="18 15 12 9 6 15"/></svg>`,
+        settings: `<svg class="sfd-svg" ${_S}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+        shieldGreen: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#4CAF50" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3 8-10V7l-8-4-8 4v5c0 7 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
+        shieldRed: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#EF5350" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3 8-10V7l-8-4-8 4v5c0 7 8 10 8 10z"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
+        // 新增加的精致 SVG 图标
+        chat: `<svg class="sfd-svg" ${_S}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+        level: `<svg class="sfd-svg" ${_S}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg>`,
+        package: `<svg class="sfd-svg" ${_S}><path d="M16.5 9.4L12 12 3.5 7.4"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></svg>`,
+        family: `<svg class="sfd-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/><path d="M3 9h18"/></svg>`,
+        barChart: `<svg class="sfd-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>`,
+        activity: `<svg class="sfd-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`,
+        refresh: `<svg class="sfd-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`
+    };
+
+    // ==================== SVG 国旗 ====================
+    const FLAGS = {
+        CN:'<svg viewBox="0 0 64 48"><path fill="#de2910" d="M0 0h64v48H0z"/><polygon fill="#ffde00" points="10.67,4.80 12.28,9.78 17.51,9.78 13.28,12.85 14.90,17.82 10.67,14.75 6.43,17.82 8.05,12.85 3.82,9.78 9.05,9.78"/><polygon fill="#ffde00" points="20.34,6.14 21.42,4.77 20.44,3.32 22.08,3.92 23.15,2.54 23.09,4.29 24.73,4.88 23.06,5.36 23.00,7.11 22.02,5.66"/><polygon fill="#ffde00" points="24.23,9.98 25.78,9.19 25.51,7.46 26.74,8.69 28.29,7.90 27.51,9.45 28.74,10.68 27.02,10.42 26.23,11.97 25.95,10.25"/><polygon fill="#ffde00" points="24.32,16.07 26.06,16.06 26.59,14.40 27.14,16.06 28.88,16.05 27.47,17.08 28.02,18.74 26.60,17.72 25.20,18.75 25.73,17.09"/><polygon fill="#ffde00" points="20.55,19.99 22.14,20.70 23.31,19.41 23.13,21.14 24.72,21.85 23.01,22.21 22.83,23.95 21.96,22.44 20.26,22.80 21.42,21.50"/></svg>',
+        US:'<svg viewBox="0 0 64 48"><path fill="#b22234" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="4" d="M0 8h64M0 16h64M0 24h64M0 32h64M0 40h64"/><path fill="#3c3b6e" d="M0 0h28v20H0z"/></svg>',
+        JP:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v48H0z"/><circle cx="32" cy="24" r="10" fill="#bc002d"/></svg>',
+        KR:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v48H0z"/><circle cx="32" cy="24" r="10" fill="#cd2e3a"/></svg>',
+        TW:'<svg viewBox="0 0 64 48"><path fill="#fe0000" d="M0 0h64v48H0z"/><path fill="#000095" d="M0 0h28v20H0z"/><circle cx="14" cy="10" r="5" fill="#fff"/></svg>',
+        MO:'<svg viewBox="0 0 64 48"><path fill="#007944" d="M0 0h64v48H0z"/><path fill="#fff" d="M32 8l3 6 6 1-4 5 1 6-6-3-6 3 1-6-4-5 6-1z"/></svg>',
+        HK:'<svg viewBox="0 0 64 48"><path fill="#de2910" d="M0 0h64v48H0z"/><path fill="#fff" d="M32 10l3 6 6 1-4 5 1 6-6-3-6 3 1-6-4-5 6-1z"/></svg>',
+        GB:'<svg viewBox="0 0 64 48"><path fill="#012169" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="10" d="M0 0l64 48M64 0L0 48"/><path stroke="#c8102e" stroke-width="5" d="M0 0l64 48M64 0L0 48"/><path stroke="#fff" stroke-width="14" d="M32 0v48M0 24h64"/><path stroke="#c8102e" stroke-width="8" d="M32 0v48M0 24h64"/></svg>',
+        DE:'<svg viewBox="0 0 64 48"><path fill="#000" d="M0 0h64v16H0z"/><path fill="#d00" d="M0 16h64v16H0z"/><path fill="#ffce00" d="M0 32h64v16H0z"/></svg>',
+        FR:'<svg viewBox="0 0 64 48"><path fill="#002395" d="M0 0h21v48H0z"/><path fill="#fff" d="M21 0h22v48H21z"/><path fill="#ed2939" d="M43 0h21v48H43z"/></svg>',
+        RU:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v16H0z"/><path fill="#0039a6" d="M0 16h64v12H0z"/><path fill="#d52b1e" d="M0 32h64v16H0z"/></svg>',
+        AU:'<svg viewBox="0 0 64 48"><path fill="#012169" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="6" d="M0 0l28 20M28 0L0 20"/><path stroke="#c8102e" stroke-width="3" d="M0 0l28 20M28 0L0 20"/><circle cx="48" cy="24" r="4" fill="#fff"/></svg>',
+        CA:'<svg viewBox="0 0 64 48"><path fill="#ff0000" d="M0 0h16v48H0zm48 0h16v48H48z"/><path fill="#fff" d="M16 0h32v48H16z"/><path fill="#ff0000" d="M32 10l4 10h8l-6 5 2 9-8-5-8 5 2-9-6-5h8z"/></svg>',
+        BR:'<svg viewBox="0 0 64 48"><path fill="#009b3a" d="M0 0h64v48H0z"/><path fill="#ffdf00" d="M32 8l20 16-20 16L12 24z"/><circle cx="32" cy="24" r="8" fill="#002776"/></svg>',
+        IN:'<svg viewBox="0 0 64 48"><path fill="#ff9933" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#138808" d="M0 32h64v16H0z"/><circle cx="32" cy="24" r="4" fill="none" stroke="#000080" stroke-width="2"/></svg>',
+        SG:'<svg viewBox="0 0 64 48"><path fill="#ef3340" d="M0 0h64v24H0z"/><path fill="#fff" d="M0 24h64v24H0z"/><circle cx="16" cy="12" r="6" fill="#fff"/><circle cx="18" cy="12" r="5" fill="#ef3340"/></svg>',
+        MY:'<svg viewBox="0 0 64 48"><path fill="#cc0001" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="3" d="M0 6h64M0 12h64M0 18h64M0 24h64M0 30h64M0 36h64M0 42h64"/><path fill="#010066" d="M0 0h28v24H0z"/><circle cx="12" cy="12" r="6" fill="#fc0"/></svg>',
+        TH:'<svg viewBox="0 0 64 48"><path fill="#a51931" d="M0 0h64v8H0zm0 40h64v8H0z"/><path fill="#fff" d="M0 8h64v8H0zm0 32h64v8H0z"/><path fill="#2d2a4a" d="M0 16h64v16H0z"/></svg>',
+        VN:'<svg viewBox="0 0 64 48"><path fill="#da251d" d="M0 0h64v48H0z"/><path fill="#ff0" d="M32 12l4 12h12l-10 7 4 11-10-7-10 7 4-11-10-7h12z"/></svg>',
+        ID:'<svg viewBox="0 0 64 48"><path fill="#ce1126" d="M0 0h64v24H0z"/><path fill="#fff" d="M0 24h64v24H0z"/></svg>',
+        PH:'<svg viewBox="0 0 64 48"><path fill="#0038a8" d="M16 0h48v24H16z"/><path fill="#ce1126" d="M16 24h48v24H16z"/><path fill="#fff" d="M0 0l24 24L0 48z"/></svg>',
+        NZ:'<svg viewBox="0 0 64 48"><path fill="#012169" d="M0 0h64v48H0z"/><circle cx="46" cy="24" r="4" fill="#c8102e" stroke="#fff" stroke-width="2"/></svg>',
+        SE:'<svg viewBox="0 0 64 48"><path fill="#006aa7" d="M0 0h64v48H0z"/><path stroke="#fecc02" stroke-width="6" d="M20 0v48M0 24h64"/></svg>',
+        NO:'<svg viewBox="0 0 64 48"><path fill="#ba0c2f" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="10" d="M20 0v48M0 24h64"/><path stroke="#00205b" stroke-width="6" d="M20 0v48M0 24h64"/></svg>',
+        FI:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v48H0z"/><path stroke="#003580" stroke-width="10" d="M20 0v48M0 24h64"/></svg>',
+        DK:'<svg viewBox="0 0 64 48"><path fill="#c8102e" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="10" d="M20 0v48M0 24h64"/></svg>',
+        NL:'<svg viewBox="0 0 64 48"><path fill="#ae1c28" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#21468b" d="M0 32h64v16H0z"/></svg>',
+        IT:'<svg viewBox="0 0 64 48"><path fill="#009246" d="M0 0h21v48H0z"/><path fill="#fff" d="M21 0h22v48H21z"/><path fill="#ce2b37" d="M43 0h21v48H43z"/></svg>',
+        ES:'<svg viewBox="0 0 64 48"><path fill="#aa151b" d="M0 0h64v12H0zm0 36h64v12H0z"/><path fill="#f1bf00" d="M0 12h64v24H0z"/></svg>',
+        PL:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v24H0z"/><path fill="#dc143c" d="M0 24h64v24H0z"/></svg>',
+        UA:'<svg viewBox="0 0 64 48"><path fill="#0057b7" d="M0 0h64v24H0z"/><path fill="#ffd700" d="M0 24h64v24H0z"/></svg>',
+        TR:'<svg viewBox="0 0 64 48"><path fill="#e30a17" d="M0 0h64v48H0z"/><circle cx="26" cy="24" r="10" fill="#fff"/><circle cx="30" cy="24" r="8" fill="#e30a17"/><circle cx="40" cy="24" r="4" fill="#fff"/></svg>',
+        SA:'<svg viewBox="0 0 64 48"><path fill="#006c35" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="3" d="M16 34h32"/></svg>',
+        AE:'<svg viewBox="0 0 64 48"><path fill="#ff0000" d="M0 0h16v48H0z"/><path fill="#00732f" d="M16 0h48v16H16z"/><path fill="#fff" d="M16 16h48v16H16z"/><path fill="#000" d="M16 32h48v16H16z"/></svg>',
+        EG:'<svg viewBox="0 0 64 48"><path fill="#ce1126" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#000" d="M0 32h64v16H0z"/><circle cx="32" cy="24" r="5" fill="#c09300"/></svg>',
+        ZA:'<svg viewBox="0 0 64 48"><path fill="#007749" d="M0 0h64v48H0z"/><path fill="#ffb612" d="M0 12h64v24H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#de3831" d="M0 20h64v8H0z"/></svg>',
+        IL:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v48H0z"/><path stroke="#0038b8" stroke-width="4" d="M0 8h64M0 40h64"/><path fill="none" stroke="#0038b8" stroke-width="2" d="M32 16l8 14H24zM32 32l-8-14h16z"/></svg>',
+        MX:'<svg viewBox="0 0 64 48"><path fill="#006847" d="M0 0h21v48H0z"/><path fill="#fff" d="M21 0h22v48H21z"/><path fill="#ce1126" d="M43 0h21v48H43z"/></svg>',
+        AR:'<svg viewBox="0 0 64 48"><path fill="#74acdf" d="M0 0h64v16H0zm0 32h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><circle cx="32" cy="24" r="4" fill="#f6b40e"/></svg>',
+        CL:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v24H0z"/><path fill="#d52b1e" d="M0 24h64v24H0z"/><path fill="#0039a6" d="M0 0h20v24H0z"/><circle cx="10" cy="12" r="4" fill="#fff"/></svg>',
+        CH:'<svg viewBox="0 0 48 48"><path fill="#d52b1e" d="M0 0h48v48H0z"/><path fill="#fff" d="M20 10h8v28h-8z"/><path fill="#fff" d="M10 20h28v8H10z"/></svg>',
+        AT:'<svg viewBox="0 0 64 48"><path fill="#ed2939" d="M0 0h64v16H0zm0 32h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/></svg>',
+        BE:'<svg viewBox="0 0 64 48"><path fill="#000" d="M0 0h21v48H0z"/><path fill="#fae042" d="M21 0h22v48H21z"/><path fill="#ed2939" d="M43 0h21v48H43z"/></svg>',
+        PT:'<svg viewBox="0 0 64 48"><path fill="#006600" d="M0 0h24v48H0z"/><path fill="#ff0000" d="M24 0h40v48H24z"/></svg>',
+        GR:'<svg viewBox="0 0 64 48"><path fill="#0d5eaf" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="4" d="M0 8h64M0 16h64M0 24h64M0 32h64M0 40h64"/><path fill="#fff" d="M0 0h28v20H0z"/><path stroke="#0d5eaf" stroke-width="4" d="M0 10h28M14 0v20"/></svg>',
+        CZ:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v24H0z"/><path fill="#d7141a" d="M0 24h64v24H0z"/><path fill="#11457e" d="M0 0l32 24L0 48z"/></svg>',
+        HU:'<svg viewBox="0 0 64 48"><path fill="#ce2939" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#477050" d="M0 32h64v16H0z"/></svg>',
+        RO:'<svg viewBox="0 0 64 48"><path fill="#002b7f" d="M0 0h21v48H0z"/><path fill="#fcd116" d="M21 0h22v48H21z"/><path fill="#ce1126" d="M43 0h21v48H43z"/></svg>',
+        BG:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v16H0z"/><path fill="#00966e" d="M0 16h64v16H0z"/><path fill="#d62612" d="M0 32h64v16H0z"/></svg>',
+        SK:'<svg viewBox="0 0 64 48"><path fill="#0b4ea2" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#ee1c25" d="M0 32h64v16H0z"/></svg>',
+        IE:'<svg viewBox="0 0 64 48"><path fill="#009a49" d="M0 0h21v48H0z"/><path fill="#fff" d="M21 0h22v48H21z"/><path fill="#ff8200" d="M43 0h21v48H43z"/></svg>',
+        HR:'<svg viewBox="0 0 64 48"><path fill="#ff0000" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#171796" d="M0 32h64v16H0z"/></svg>',
+        SI:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v16H0z"/><path fill="#005da6" d="M0 16h64v16H0z"/><path fill="#ed1c24" d="M0 32h64v16H0z"/></svg>',
+        LT:'<svg viewBox="0 0 64 48"><path fill="#006a44" d="M0 0h64v16H0z"/><path fill="#fdb913" d="M0 16h64v16H0z"/><path fill="#c1272d" d="M0 32h64v16H0z"/></svg>',
+        LV:'<svg viewBox="0 0 64 48"><path fill="#9e3039" d="M0 0h64v48H0z"/><path fill="#fff" d="M0 16h64v16H0z"/></svg>',
+        EE:'<svg viewBox="0 0 64 48"><path fill="#0072ce" d="M0 0h64v16H0z"/><path fill="#000" d="M0 16h64v16H0z"/><path fill="#fff" d="M0 32h64v16H0z"/></svg>',
+        IS:'<svg viewBox="0 0 64 48"><path fill="#003897" d="M0 0h64v48H0z"/><path stroke="#fff" stroke-width="10" d="M20 0v48M0 24h64"/><path stroke="#d72828" stroke-width="6" d="M20 0v48M0 24h64"/></svg>',
+        LU:'<svg viewBox="0 0 64 48"><path fill="#ef3340" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#0096d6" d="M0 32h64v16H0z"/></svg>',
+        MT:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v48H0z"/><path fill="#cf142b" d="M0 0h32v48H0z"/><path fill="#d4a017" d="M16 8l4 12h12l-10 7 4 12-10-7-10 7 4-12-10-7h12z"/></svg>',
+        CY:'<svg viewBox="0 0 64 48"><path fill="#fff" d="M0 0h64v48H0z"/><path fill="#d57800" d="M16 24l6 8h20l6-8z"/><circle cx="32" cy="16" r="5" fill="#d57800"/></svg>',
+        LI:'<svg viewBox="0 0 64 48"><path fill="#002b7f" d="M0 0h64v16H0z"/><path fill="#ce1126" d="M0 16h64v32H0z"/><path fill="#ffd700" d="M8 4h6l2-4 2 4h6l-5 4 2 6-5-4-5 4 2-6z"/></svg>',
+        NE:'<svg viewBox="0 0 64 48"><path fill="#0db02b" d="M0 0h64v16H0z"/><path fill="#fff" d="M0 16h64v16H0z"/><path fill="#e05206" d="M0 32h64v16H0z"/><circle cx="32" cy="24" r="5" fill="#e05206"/></svg>',
+        MC:'<svg viewBox="0 0 64 48"><path fill="#ce1126" d="M0 0h64v24H0z"/><path fill="#fff" d="M0 24h64v24H0z"/></svg>',
+        XK:'<svg viewBox="0 0 64 48"><path fill="#24408c" d="M0 0h64v48H0z"/><path fill="#d0a650" d="M0 16h64v16H0z"/></svg>',
+        VG:'<svg viewBox="0 0 64 48"><path fill="#012169" d="M0 0h64v48H0z"/><path fill="#fff" d="M0 0l28 18v-4l-28-18h4l24 16v-14l-24 14v-14z"/><path fill="#c8102e" d="M0 0l28 18v-2l-26-16h2l24 14v-12l-24 14v-12z"/><path fill="#f1bf00" d="M40 16h12v16H40z"/><path fill="#012169" d="M44 20h4v8h-4z"/></svg>',
+        CW:'<svg viewBox="0 0 64 48"><path fill="#004b87" d="M0 0h64v48H0z"/><path fill="#f9e814" d="M0 28h64v6H0z"/><circle cx="16" cy="16" r="6" fill="#f9e814"/><circle cx="16" cy="20" r="4" fill="#004b87"/></svg>'
+    };
+
+    function flagSvg(cc) {
+        if (!cc || cc.length !== 2) return '';
+        const uc = cc.toUpperCase(), svg = FLAGS[uc];
+        const style = 'display:inline-block;width:18px;height:13px;vertical-align:middle;flex-shrink:0';
+        if (svg) return svg.replace('<svg ', `<svg style="${style}" `);
+        return `<svg viewBox="0 0 20 15" style="${style}"><rect width="20" height="15" rx="2" fill="#4a5568"/><text x="10" y="11" text-anchor="middle" font-size="8" font-weight="700" fill="#e2e8f0" font-family="system-ui,sans-serif">${uc}</text></svg>`;
+    }
+
+    // ==================== CSS 样式 (压缩优化) ====================
+    const CSS_STYLES = `:root{--sfd-bg-card:rgba(30,41,59,0.95);--sfd-border:rgba(102,192,244,0.2);--sfd-border-focus:rgba(102,192,244,0.6);--sfd-text-primary:#f8fafc;--sfd-text-secondary:#94a3b8;--sfd-accent-blue:#3b82f6;--sfd-accent-green:#10b981;--sfd-accent-purple:#8b5cf6;--sfd-accent-amber:#f59e0b;--sfd-accent-rose:#f43f5e;--sfd-radius-lg:16px;--sfd-radius-md:10px;--sfd-shadow:0 10px 40px rgba(0,0,0,0.5);--sfd-transition:all 0.25s cubic-bezier(0.4,0,0.2,1)}.sfd-svg{width:16px;height:16px;display:inline-block;vertical-align:middle;stroke-width:2.2}.sfd-trigger-panel{position:fixed!important;bottom:80px!important;right:30px!important;width:44px!important;height:44px!important;background:linear-gradient(135deg,#3b82f6 0%,#1d4ed8 100%)!important;border:none!important;border-radius:50%!important;cursor:pointer!important;z-index:1000001!important;display:flex!important;align-items:center;justify-content:center;font-size:24px;color:#fff!important;box-shadow:0 4px 20px rgba(59,130,246,0.4)!important;transition:var(--sfd-transition)!important;user-select:none}.sfd-trigger-panel:hover{transform:scale(1.1) rotate(10deg)!important;box-shadow:0 8px 30px rgba(59,130,246,0.6)!important}.sfd-trigger-list{position:fixed!important;bottom:30px!important;right:30px!important;width:44px!important;height:44px!important;background:linear-gradient(135deg,#10b981 0%,#047857 100%)!important;border:none!important;border-radius:50%!important;cursor:pointer!important;z-index:1000001!important;display:flex!important;align-items:center;justify-content:center;font-size:24px;color:#fff!important;box-shadow:0 4px 20px rgba(16,185,129,0.4)!important;transition:var(--sfd-transition)!important;user-select:none}.sfd-trigger-list:hover{transform:scale(1.1) rotate(-10deg)!important;box-shadow:0 8px 30px rgba(16,185,129,0.6)!important}.sfd-panel{position:fixed!important;top:80px!important;right:30px!important;width:420px!important;max-height:85vh!important;height:85vh!important;background:var(--sfd-bg-card)!important;border:1px solid var(--sfd-border)!important;border-radius:var(--sfd-radius-lg)!important;box-shadow:var(--sfd-shadow)!important;z-index:999999!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--sfd-text-primary);display:none!important;flex-direction:column;overflow:hidden;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:opacity 0.3s,transform 0.3s}.sfd-panel.sfd-show{display:flex!important}.sfd-header{background:rgba(15,23,42,0.6);padding:8px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--sfd-border);cursor:move;user-select:none}.sfd-header h3{margin:0;font-size:14px;color:#fff;font-weight:700;display:flex;align-items:center;gap:8px}.sfd-header-actions{display:flex;align-items:center;gap:2px}.sfd-header-btn{background:rgba(255,255,255,0.06)!important;border:none!important;color:#94a3b8;cursor:pointer;width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;transition:var(--sfd-transition)}.sfd-header-btn:hover{background:rgba(255,255,255,0.12)!important;color:#e2e8f0}.sfd-header-btn.sfd-active{background:rgba(59,130,246,0.2)!important;color:var(--sfd-accent-blue)}.sfd-header-btn.sfd-header-btn-close:hover{background:rgba(244,63,94,0.2)!important;color:var(--sfd-accent-rose)}.sfd-header-btn svg{width:14px;height:14px}.sfd-content{flex:1;overflow-y:auto;padding:10px;box-sizing:border-box;display:flex;flex-direction:column}.sfd-content::-webkit-scrollbar{width:6px}.sfd-content::-webkit-scrollbar-thumb{background:var(--sfd-border);border-radius:3px}.sfd-tip{background:rgba(59,130,246,0.08)!important;padding:14px;border-radius:var(--sfd-radius-md);font-size:12px;color:var(--sfd-text-secondary);margin-bottom:16px;line-height:1.6;border:1px solid rgba(59,130,246,0.15)!important}.sfd-tip a{color:#60a5fa;text-decoration:none;font-weight:600}.sfd-tip a:hover{text-decoration:underline;color:#93c5fd}.sfd-form-group{margin-bottom:16px}.sfd-form-group label{display:block;font-size:12px;color:var(--sfd-text-secondary);margin-bottom:6px;font-weight:600}.sfd-input{width:100%;padding:10px 14px;background:rgba(15,23,42,0.6)!important;border:1px solid var(--sfd-border)!important;border-radius:8px;color:#fff;font-size:13px;box-sizing:border-box;transition:var(--sfd-transition)}.sfd-input:focus{outline:none;border-color:var(--sfd-border-focus)!important;box-shadow:0 0 0 2px rgba(59,130,246,0.25)!important}.sfd-btn-row{display:flex;align-items:center;gap:10px;margin-top:10px}.sfd-btn{padding:9px 18px;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;transition:var(--sfd-transition);display:inline-flex;align-items:center;justify-content:center;gap:6px}.sfd-btn svg{width:14px;height:14px}.sfd-btn-primary{background:var(--sfd-accent-blue);color:#fff}.sfd-btn-primary:hover{filter:brightness(1.15);transform:translateY(-1px)}.sfd-btn-success{background:var(--sfd-accent-green);color:#fff}.sfd-btn-success:hover{filter:brightness(1.15);transform:translateY(-1px)}.sfd-btn-warning{background:var(--sfd-accent-amber);color:#fff}.sfd-btn-warning:hover{filter:brightness(1.15);transform:translateY(-1px)}.sfd-btn-secondary{background:rgba(255,255,255,0.06);color:var(--sfd-text-primary);border:1px solid rgba(255,255,255,0.08)}.sfd-btn-secondary:hover{background:rgba(255,255,255,0.12)}.sfd-btn:disabled{opacity:0.5;cursor:not-allowed;transform:none!important}.sfd-btn-sm{padding:6px 10px;font-size:16px;border-radius:6px;flex-shrink:0}.sfd-own-card-new{background:linear-gradient(135deg,rgba(59,130,246,0.12) 0%,rgba(30,41,59,0.9) 100%);border:1px solid rgba(102,192,244,0.25);border-radius:var(--sfd-radius-md);padding:10px 12px;display:flex;align-items:center;gap:10px;margin-bottom:8px;position:relative;overflow:hidden}.sfd-own-card-new::before{content:'';position:absolute;top:-15px;right:-15px;width:50px;height:50px;background:radial-gradient(circle,rgba(59,130,246,0.12) 0%,transparent 70%);pointer-events:none}.sfd-own-avatar-wrap{position:relative;width:42px;height:42px;flex-shrink:0;border-radius:50%;overflow:visible}.sfd-own-avatar-wrap .sfd-status-dot{bottom:0;right:0;width:9px;height:9px;border-width:2px}.sfd-own-avatar-new{width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid rgba(102,192,244,0.4);transition:var(--sfd-transition)}.sfd-own-avatar-new:hover{border-color:var(--sfd-accent-blue);box-shadow:0 0 12px rgba(59,130,246,0.3)}.sfd-own-detail{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.sfd-own-row-top{display:flex;align-items:center;gap:6px;min-width:0}.sfd-own-name-link{font-size:13px;font-weight:700;color:#e2e8f0;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:var(--sfd-transition)}.sfd-own-name-link:hover{color:#60a5fa;text-decoration:underline}.sfd-own-level-badge{display:inline-flex;align-items:center;gap:3px;background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.3);border-radius:8px;padding:1px 6px;font-size:11px;font-weight:700;color:#f59e0b;flex-shrink:0}.sfd-own-level-badge svg{width:11px;height:11px}.sfd-own-badges{display:flex;align-items:center;gap:4px;flex-shrink:0;flex-wrap:nowrap}.sfd-own-game-badge{display:inline-flex;align-items:center;gap:3px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.25);border-radius:8px;padding:1px 6px;font-size:11px;font-weight:700;color:#22c55e;flex-shrink:0}.sfd-own-game-badge svg{width:11px;height:11px}.sfd-own-row-id{display:flex;align-items:center;gap:3px}.sfd-own-steamid{font-family:'SF Mono','Fira Code',monospace;font-size:10px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sfd-own-row-bottom{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.sfd-own-country{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#94a3b8;background:rgba(255,255,255,0.04);border-radius:4px;padding:1px 5px}.sfd-own-country svg{width:16px;height:12px}.sfd-own-game-tag{font-size:11px;font-weight:600;color:#c084fc;background:rgba(139,92,246,0.12);border-radius:4px;padding:1px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px}.sfd-own-status-tag{font-size:11px;font-weight:600;color:#34d399;background:rgba(16,185,129,0.12);border-radius:4px;padding:1px 6px}.sfd-own-status-tag.offline{color:#94a3b8;background:rgba(255,255,255,0.04)}.sfd-own-actions{display:flex;flex-direction:column;gap:5px;flex-shrink:0}.sfd-own-act-btn{width:30px;height:30px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:7px;color:#94a3b8;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:var(--sfd-transition)}.sfd-own-act-btn:hover{background:rgba(59,130,246,0.15);border-color:var(--sfd-accent-blue);color:#60a5fa;transform:translateY(-1px)}.sfd-own-act-btn svg{width:16px;height:16px}.sfd-toolbar{display:flex;gap:6px;margin-bottom:8px;flex-wrap:nowrap;align-items:center}.sfd-search-box{flex:1;min-width:0}.sfd-sort-select{background:rgba(15,23,42,0.6)!important;border:1px solid var(--sfd-border)!important;color:#fff;font-size:12px;border-radius:6px;padding:0 8px;height:30px;outline:none;cursor:pointer;color-scheme:dark;flex-shrink:0}.sfd-toolbar .sfd-input{padding:6px 10px;height:30px;font-size:12px;border-radius:6px}.sfd-friends-scroll-container{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:14px;min-height:120px;padding-right:4px;box-sizing:border-box}.sfd-friends-scroll-container::-webkit-scrollbar{width:6px}.sfd-friends-scroll-container::-webkit-scrollbar-track{background:transparent}.sfd-friends-scroll-container::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:3px;transition:background 0.2s}.sfd-friends-scroll-container::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,0.25)}.sfd-friends-scroll-container:hover::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.15)}.sfd-category-group{display:flex;flex-direction:column;gap:6px}.sfd-category-header{font-size:11px;font-weight:700;color:var(--sfd-text-secondary);padding:6px 10px;background:rgba(15,23,42,0.3);border-radius:6px;display:flex;align-items:center;justify-content:space-between;user-select:none;border-left:3px solid transparent}.sfd-category-header.sfd-collapsible{cursor:pointer;transition:var(--sfd-transition)}.sfd-category-header.sfd-collapsible:hover{background:rgba(102,192,244,0.1);color:#fff}.sfd-category-group.cat-ingame .sfd-category-header{border-left-color:var(--sfd-accent-purple);color:#c084fc}.sfd-category-group.cat-online .sfd-category-header{border-left-color:var(--sfd-accent-green);color:#34d399}.sfd-category-group.cat-offline .sfd-category-header{border-left-color:var(--sfd-text-secondary)}.sfd-category-group.cat-new .sfd-category-header{border-left-color:var(--sfd-accent-rose);color:#f87171}.sfd-category-title{display:flex;align-items:center;gap:6px}.sfd-category-arrow{width:12px;height:12px;display:flex;align-items:center;transition:transform 0.25s ease}.sfd-category-arrow svg{width:100%;height:100%}.sfd-category-list{display:flex;flex-direction:column;gap:6px;overflow:hidden;transition:max-height 0.3s cubic-bezier(0,1,0,1),opacity 0.25s ease;opacity:1}.sfd-category-list.sfd-collapsed{max-height:0!important;opacity:0!important;margin:0!important;padding:0!important}.sfd-friend-item{display:flex;align-items:center;gap:12px;padding:10px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.04);border-radius:var(--sfd-radius-md);transition:var(--sfd-transition);text-decoration:none!important;color:inherit!important}.sfd-friend-item:hover{background:rgba(255,255,255,0.05);border-color:rgba(102,192,244,0.2);transform:translateX(2px)}.sfd-avatar-wrap{position:relative;width:36px;height:36px;flex-shrink:0}.sfd-friend-avatar{width:100%;height:100%;border-radius:50%;object-fit:cover}.sfd-status-dot{position:absolute;bottom:-1px;right:-1px;width:9px;height:9px;border-radius:50%;border:2px solid var(--sfd-bg-card)}.sfd-status-dot.online{background-color:var(--sfd-accent-green)}.sfd-status-dot.in-game{background-color:var(--sfd-accent-purple)}.sfd-status-dot.offline{background-color:var(--sfd-text-secondary)}.sfd-friend-info{flex:1;min-width:0}.sfd-friend-name-row{display:flex;align-items:center;gap:6px}.sfd-friend-name{font-size:13px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sfd-vac-shield-panel{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center}.sfd-vac-shield-panel svg{width:16px;height:16px}.sfd-friend-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.sfd-badge{font-size:10px;padding:1px 5px;border-radius:4px;font-weight:500;display:inline-flex;align-items:center;gap:3px}.sfd-badge-days{background:rgba(59,130,246,0.15);color:#60a5fa}.sfd-badge-days.new-friend{background:rgba(244,63,94,0.15);color:#f87171}.sfd-badge-days.old-friend{background:rgba(16,185,129,0.15);color:#34d399}.sfd-badge-country{background:rgba(245,158,11,0.15);color:#fbbf24}.sfd-badge-status{background:rgba(255,255,255,0.08);color:var(--sfd-text-secondary)}.sfd-badge-status.online{background:rgba(16,185,129,0.15);color:#34d399}.sfd-badge-status.in-game{background:rgba(139,92,246,0.15);color:#c084fc;font-weight:600}.sfd-badge-vac{font-size:10px;padding:2px 6px;border-radius:4px;font-weight:500;display:inline-flex;align-items:center;gap:3px}.sfd-badge-vac svg{width:15px;height:15px;flex-shrink:0}.sfd-badge-vac.clean{background:rgba(76,175,80,0.15);color:#4caf50}.sfd-badge-vac.banned{background:rgba(229,57,53,0.15);color:#ef5350}.sfd-vac-status{font-size:11px;color:var(--sfd-text-secondary);margin-left:auto;white-space:nowrap}.sfd-footer{padding:8px 14px;background:rgba(15,23,42,0.6);border-top:1px solid var(--sfd-border);font-size:11px;color:var(--sfd-text-secondary);display:flex;justify-content:space-between;align-items:center}.sfd-bottom-progress-wrap{height:3px;background:rgba(255,255,255,0.06);border-radius:2px;margin-top:4px;overflow:hidden}.sfd-bottom-progress{height:100%;width:0;background:linear-gradient(90deg,#3b82f6,#10b981);border-radius:2px;transition:width .3s ease-out;box-shadow:0 0 4px rgba(59,130,246,0.5)}@keyframes sfd-zoom-in{from{transform:scale(0.92);opacity:0}to{transform:scale(1);opacity:1}}.sfd-modal{position:fixed!important;inset:0!important;background:rgba(11,17,32,0.85)!important;backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;z-index:1000000!important;display:none;align-items:center;justify-content:center;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--sfd-text-primary)}.sfd-modal.sfd-show{display:flex!important}.sfd-modal-content{position:relative;background:var(--sfd-bg-card)!important;border:1px solid var(--sfd-border)!important;border-radius:var(--sfd-radius-lg)!important;width:90%!important;max-width:1100px!important;max-height:85vh!important;box-shadow:var(--sfd-shadow)!important;display:flex;flex-direction:column;overflow:hidden;animation:sfd-zoom-in 0.3s cubic-bezier(0.34,1.56,0.64,1)}.sfd-modal-header{padding:12px 20px;background:rgba(15,23,42,0.6);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--sfd-border);flex-shrink:0}.sfd-modal-header h2{margin:0;font-size:18px;font-weight:700;color:#fff;display:flex;align-items:center;gap:8px;flex:1;min-width:0}.sfd-modal-header h2 svg{width:20px;height:20px;color:var(--sfd-accent-blue);flex-shrink:0}.sfd-modal-close{background:rgba(255,255,255,0.04);border:none;color:#64748b;cursor:pointer;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;transition:var(--sfd-transition);flex-shrink:0;margin-left:8px}.sfd-modal-close svg{width:16px;height:16px}.sfd-modal-close:hover{background:rgba(244,63,94,0.15);color:var(--sfd-accent-rose)}.sfd-modal-body{flex:1;overflow:hidden;padding:12px 15px 15px;box-sizing:border-box}.sfd-modal-sticky{position:sticky;top:0;z-index:10;background:#1e293b;border-bottom:1px solid var(--sfd-border)}.sfd-kpi-container{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:16px}.sfd-kpi-card{background:rgba(15,23,42,0.4);border:1px solid var(--sfd-border);border-radius:var(--sfd-radius-md);padding:10px 12px;display:flex;align-items:center;gap:10px}.sfd-kpi-icon-wrap{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}.sfd-kpi-card:nth-child(1) .sfd-kpi-icon-wrap{background:rgba(59,130,246,0.15);color:var(--sfd-accent-blue)}.sfd-kpi-card:nth-child(2) .sfd-kpi-icon-wrap{background:rgba(16,185,129,0.15);color:var(--sfd-accent-green)}.sfd-kpi-card:nth-child(3) .sfd-kpi-icon-wrap{background:rgba(139,92,246,0.15);color:var(--sfd-accent-purple)}.sfd-kpi-card:nth-child(4) .sfd-kpi-icon-wrap{background:rgba(245,158,11,0.15);color:var(--sfd-accent-amber)}.sfd-kpi-card:nth-child(5) .sfd-kpi-icon-wrap{background:rgba(244,63,94,0.15);color:var(--sfd-accent-rose)}.sfd-kpi-icon-wrap svg{width:18px;height:18px}.sfd-kpi-text{display:flex;flex-direction:column;gap:1px;min-width:0}.sfd-kpi-val{font-size:20px;font-weight:700;color:#fff}.sfd-kpi-lbl{font-size:11px;color:var(--sfd-text-secondary);font-weight:600;text-transform:uppercase}.sfd-filter-toolbar{display:flex;align-items:center;gap:12px;margin-bottom:15px;flex-wrap:wrap}.sfd-modal-search{flex:1;min-width:200px;height:30px;padding:4px 10px;font-size:12px;border-radius:6px}.sfd-status-segmented{display:flex;background:rgba(15,23,42,0.6);padding:3px;border-radius:8px;border:1px solid var(--sfd-border)}.sfd-seg-btn{border:none;background:transparent;color:var(--sfd-text-secondary);padding:6px 16px;font-size:13px;font-weight:600;border-radius:6px;cursor:pointer;transition:var(--sfd-transition)}.sfd-seg-btn:hover{color:#fff}.sfd-seg-btn.active{background:var(--sfd-accent-blue);color:#fff;box-shadow:0 2px 8px rgba(59,130,246,0.3)}.sfd-table-wrapper{background:rgba(15,23,42,0.4);border:1px solid var(--sfd-border);border-radius:var(--sfd-radius-md);margin-bottom:16px;overflow-y:auto;max-height:calc(85vh - 250px)}.sfd-data-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}.sfd-data-table th{background:#0f172a;padding:10px 14px;font-weight:600;color:var(--sfd-text-secondary);border-bottom:1px solid var(--sfd-border);position:sticky;top:0;z-index:2;vertical-align:middle;white-space:nowrap}.sfd-data-table td{padding:10px 14px;border-bottom:1px solid rgba(255,255,255,0.03);color:var(--sfd-text-primary);vertical-align:middle;max-width:0;overflow:hidden;text-overflow:ellipsis}.sfd-data-table tbody tr:hover td{background:rgba(255,255,255,0.02)}.sfd-tbl-clickable{cursor:pointer}.sfd-tbl-clickable:hover td{background:rgba(59,130,246,0.06)!important}.sfd-tbl-avatar{width:38px;height:38px;border-radius:8px;object-fit:cover}.sfd-tbl-avatar-border{border:2px solid #3d4450}.sfd-tbl-avatar-border.online{border-color:var(--sfd-accent-green)}.sfd-tbl-avatar-border.in-game{border-color:var(--sfd-accent-purple)}.sfd-tbl-friend-name{color:#e2e8f0;font-weight:600;text-decoration:none;transition:var(--sfd-transition)}.sfd-tbl-friend-name:hover{color:var(--sfd-accent-blue);text-decoration:underline}.sfd-copy-btn{background:transparent;border:none;color:var(--sfd-text-secondary);cursor:pointer;padding:2px 6px;border-radius:4px;transition:var(--sfd-transition);margin-left:4px;display:inline-flex;align-items:center;justify-content:center}.sfd-copy-btn:hover{background:rgba(255,255,255,0.1);color:#fff}.sfd-copy-btn svg{width:13px;height:13px}.sfd-tbl-tag-days{font-size:13px;font-weight:600}.sfd-tbl-tag-days.new-friend{color:#f87171}.sfd-tbl-tag-days.old-friend{color:#34d399}.sfd-pagination{display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0}.sfd-pagination .sfd-btn{padding:4px 10px;font-size:12px;height:30px;border-radius:6px;line-height:1}.sfd-pg-info{font-size:12px;color:var(--sfd-text-secondary);white-space:nowrap}.sfd-toast{position:fixed;bottom:50px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(15,23,42,0.95);color:#fff;border:1px solid var(--sfd-accent-blue);padding:10px 24px;border-radius:20px;font-size:13px;font-weight:500;box-shadow:0 4px 16px rgba(0,0,0,0.3);z-index:10000000;opacity:0;pointer-events:none;transition:opacity 0.3s,transform 0.3s}.sfd-toast.sfd-toast-show{opacity:1;transform:translateX(-50%) translateY(0)}.sfd-enhanced-block{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}.sfd-etag{display:inline-flex;align-items:center;gap:4px;font-size:11px!important;padding:2px 8px;border-radius:6px;font-weight:600;line-height:1.3}.sfd-etag-status{background:rgba(255,255,255,0.08);color:#c7d5e0}.sfd-etag-status.online{background:rgba(16,185,129,0.15);color:#34d399}.sfd-etag-status.in-game{background:rgba(139,92,246,0.15);color:#c084fc}.sfd-vac-shield-page{position:absolute;top:50%;right:8px;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;gap:3px;z-index:2;pointer-events:none;opacity:0.9;filter:drop-shadow(0 1px 4px rgba(0,0,0,0.5))}.sfd-vac-shield-page svg{width:22px;height:22px}.sfd-vac-shield-page.clean{color:#4caf50}.sfd-vac-shield-page.banned{color:#ef5350}.sfd-vac-days{font-size:11px;font-weight:600;color:#ef5350;margin-right:3px;text-shadow:0 1px 2px rgba(0,0,0,0.6)}.friend_block_content{margin-top:4px!important;position:relative!important;min-height:36px!important}.friend_block_v2.sfd-card-clean{background:linear-gradient(135deg,rgba(76,175,80,0.08) 0%,rgba(76,175,80,0.02) 100%)!important;border-radius:6px!important}.friend_block_v2.sfd-card-banned{background:linear-gradient(135deg,rgba(239,83,80,0.1) 0%,rgba(239,83,80,0.02) 100%)!important;border-radius:6px!important}.player_avatar{position:relative!important;overflow:visible!important}.sfd-name-tags{display:inline-flex;align-items:center;gap:4px;margin-left:6px;vertical-align:middle}.sfd-name-tag-days{font-size:11px;font-weight:600;color:#66c0f4}.sfd-name-tag-days.new-friend{color:#ff6b6b}.sfd-name-tag-days.recent{color:#42a5f5}.sfd-name-tag-days.normal{color:#90a4ae}.sfd-name-tag-days.old-friend{color:#66c0f4}.sfd-name-tag-country{display:inline-flex;align-items:center;vertical-align:middle}.sfd-name-tag-level{position:absolute;bottom:4px;left:-2px;font-size:10px;background:rgba(0,0,0,0.45);color:#fbbf24;padding:1px 4px;border-radius:4px;white-space:nowrap;z-index:3;pointer-events:none;line-height:1.2;font-weight:600}/* override */.sfd-name-tag-level{font-size:11px;font-weight:600;color:#fbbf24;margin-right:2px}.sfd-panel-level{font-size:10px;font-weight:600;color:#fbbf24;flex-shrink:0;margin-right:3px}.sfd-family-icon-btn svg{width:16px;height:16px}.sfd-family-popup{position:fixed!important;width:520px!important;max-height:80vh!important;background:var(--sfd-bg-card)!important;border:1px solid var(--sfd-border)!important;border-radius:var(--sfd-radius-lg)!important;box-shadow:var(--sfd-shadow)!important;z-index:9999999!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--sfd-text-primary);display:none;flex-direction:column;overflow:hidden;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);animation:sfd-zoom-in 0.25s cubic-bezier(0.34,1.56,0.64,1)}.sfd-family-popup.sfd-show{display:flex!important}.sfd-family-header{background:rgba(15,23,42,0.6);padding:8px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--sfd-border);flex-shrink:0}.sfd-family-header h3{margin:0;font-size:14px;color:#fff;font-weight:700;display:flex;align-items:center;gap:8px}.sfd-family-header h3 svg{width:18px;height:18px;color:#06cfbe;flex-shrink:0}.sfd-family-header-actions{display:flex;align-items:center;gap:4px}.sfd-family-content{flex:1;overflow-y:auto;padding:12px;box-sizing:border-box}.sfd-family-content::-webkit-scrollbar{width:6px}.sfd-family-content::-webkit-scrollbar-thumb{background:var(--sfd-border);border-radius:3px}.sfd-family-info-bar{display:flex;align-items:center;gap:12px;padding:10px 12px;background:linear-gradient(135deg,rgba(6,207,190,0.12) 0%,rgba(30,41,59,0.9) 100%);border:1px solid rgba(6,207,190,0.2);border-radius:var(--sfd-radius-md);margin-bottom:10px}.sfd-family-info-bar .sfd-family-icon-wrap{width:40px;height:40px;border-radius:50%;background:rgba(6,207,190,0.15);display:flex;align-items:center;justify-content:center;flex-shrink:0}.sfd-family-info-bar .sfd-family-icon-wrap svg{width:22px;height:22px;color:#06cfbe}.sfd-family-info-detail{flex:1;min-width:0}.sfd-family-info-name{font-size:14px;font-weight:700;color:#fff}.sfd-family-info-sub{font-size:11px;color:#94a3b8;margin-top:2px}.sfd-family-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.sfd-family-stat-card{background:rgba(15,23,42,0.4);border:1px solid var(--sfd-border);border-radius:8px;padding:8px 10px;text-align:center}.sfd-family-stat-card:nth-child(1){border-color:rgba(6,207,190,0.3)}.sfd-family-stat-card:nth-child(2){border-color:rgba(255,159,67,0.3)}.sfd-family-stat-card:nth-child(3){border-color:rgba(84,160,255,0.3)}.sfd-family-stat-val{font-size:20px;font-weight:700;line-height:1.2}.sfd-family-stat-card:nth-child(1) .sfd-family-stat-val{color:#06cfbe}.sfd-family-stat-card:nth-child(2) .sfd-family-stat-val{color:#ff9f43}.sfd-family-stat-card:nth-child(3) .sfd-family-stat-val{color:#54a0ff}.sfd-family-stat-lbl{font-size:10px;color:#94a3b8;margin-top:2px;font-weight:600}.sfd-family-tabs{display:flex;background:rgba(15,23,42,0.6);padding:3px;border-radius:8px;border:1px solid var(--sfd-border);margin-bottom:10px}.sfd-family-tab{border:none;background:transparent;color:var(--sfd-text-secondary);padding:7px 14px;font-size:12px;font-weight:600;border-radius:6px;cursor:pointer;transition:var(--sfd-transition);display:flex;align-items:center;gap:5px;flex:1;justify-content:center}.sfd-family-tab svg{width:14px;height:14px}.sfd-family-tab:hover{color:#fff}.sfd-family-tab.active{background:rgba(6,207,190,0.2);color:#06cfbe}.sfd-family-tab-panel{display:none}.sfd-family-tab-panel.active{display:block}.sfd-family-chart-wrap{background:rgba(15,23,42,0.4);border:1px solid var(--sfd-border);border-radius:var(--sfd-radius-md);padding:12px;min-height:200px}.sfd-family-chart-wrap canvas{max-width:100%!important}.sfd-family-game-list{display:flex;flex-direction:column;gap:4px;max-height:400px;overflow-y:auto}.sfd-family-game-list::-webkit-scrollbar{width:5px}.sfd-family-game-list::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.1);border-radius:3px}.sfd-family-game-item{display:flex;align-items:center;gap:10px;padding:8px 10px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.04);border-radius:8px;transition:var(--sfd-transition)}.sfd-family-game-item:hover{background:rgba(255,255,255,0.05);border-color:rgba(255,255,255,0.1)}.sfd-family-game-icon{width:32px;height:32px;border-radius:4px;flex-shrink:0;object-fit:cover}.sfd-family-game-info{flex:1;min-width:0}.sfd-family-game-name{font-size:12px;font-weight:600;color:#e2e8f0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;transition:var(--sfd-transition)}.sfd-family-game-name:hover{color:#06cfbe}.sfd-family-game-meta{display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap}.sfd-family-game-time{font-size:10px;color:#64748b}.sfd-family-game-owners{font-size:10px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sfd-family-game-owncount{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:600;border-radius:4px;padding:1px 5px;flex-shrink:0}.sfd-family-game-new{display:inline-flex;font-size:9px;font-weight:700;background:rgba(6,207,190,0.2);color:#06cfbe;padding:1px 5px;border-radius:3px;margin-left:4px}.sfd-family-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 20px;gap:10px;color:var(--sfd-text-secondary)}.sfd-family-loading svg{width:28px;height:28px;animation:sfd-spin 1s linear infinite;color:#06cfbe}@keyframes sfd-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}.sfd-family-empty{text-align:center;padding:30px 20px;color:var(--sfd-text-secondary);font-size:13px}.sfd-family-refresh{width:28px;height:28px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:6px;color:#94a3b8;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:var(--sfd-transition)}.sfd-family-refresh:hover{background:rgba(6,207,190,0.15);border-color:rgba(6,207,190,0.4);color:#06cfbe}.sfd-family-refresh svg{width:14px;height:14px}.sfd-family-page-nav{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px}.sfd-family-page-btn{padding:4px 10px;font-size:11px;border-radius:5px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.04);color:#94a3b8;cursor:pointer;transition:var(--sfd-transition)}.sfd-family-page-btn:hover:not(:disabled){background:rgba(6,207,190,0.12);color:#06cfbe;border-color:rgba(6,207,190,0.3)}.sfd-family-page-btn:disabled{opacity:0.4;cursor:not-allowed}.sfd-family-page-info{font-size:11px;color:#64748b}`;
+
+    GM_addStyle(CSS_STYLES);
+
+    // ==================== I18N 多语言 ====================
+    const I18N = {
+        'zh-CN': {
+            title: '好友列表', titleModal: '好友深度数据大盘',
+            tabSettings: '设置',
+            apiKeyLabel: 'Steam Web API Key', apiKeyPlaceholder: '粘贴您的 API Key',
+            steamIdLabel: '我的 SteamID64 (留空自动检测)', steamIdPlaceholder: '17位数字，如 76561198xxxxxxxxx',
+            btnSave: '保存设置', saveSuccess: '设置已保存',
+            noApiKeyTip: '请先在「设置」中配置 API Key。',
+            apiKeyHelp: '<b>API Key</b> 免费注册：打开 <a href="https://steamcommunity.com/dev/apikey" target="_blank">steamcommunity.com/dev/apikey</a> → 填写域名 → 注册即可。',
+            btnFetch: '获取好友数据', fetching: '正在查询好友列表...',
+            fetchingDetail: '已获取 {current}/{total} 位好友...',
+            fetchSuccess: '共 {total} 位好友', fetchFailed: '获取失败：{msg}',
+            searchPlaceholder: '搜索昵称/国家...',
+            sortDaysDesc: '好友时间 (长→短)', sortDaysAsc: '好友时间 (短→长)',
+            sortStatusDesc: '在线状态 (在线优先)', sortNameAsc: '昵称 (A-Z)', sortNameDesc: '昵称 (Z-A)',
+            sortCountryAsc: '国家/地区 (A-Z)', sortCountryDesc: '国家/地区 (Z-A)',
+            statusOffline: '离线', statusOnline: '在线', statusBusy: '忙碌', statusAway: '离开',
+            statusSnooze: '离开', statusTrade: '交易中', statusPlay: '想要游戏',
+            friendSince: '好友于: {date}', lastOnline: '最近在线: {time}', inGame: '正在玩: {game}',
+            noFriends: '暂无好友数据',
+            footerReady: '就绪', footerCount: '共 {count} 人', dayUnit: '天', anonymous: 'Steam 用户',
+            quickChat: '启动网页聊天',
+            btnRefreshVAC: '🛡️ 刷新VAC', btnRefreshLevel: '⭐ 刷新等级',
+            levelChecking: '等级查询中...', levelDone: '等级查询完成',
+            vacChecking: 'VAC检查中...', vacNone: '🛡️ 无VAC封禁', vacBanned: '🛡️ <b>{n}</b>人被封禁', vacDaysAgo: '{n}天',
+            tblFriend: '好友', tblStatus: '当前状态', tblCountry: '国家/地区',
+            tblSteamId: 'Steam ID', tblDays: '好友天数', tblLastOnline: '最后在线时间', tblVAC: 'VAC',
+            kpiTotal: '好友总数', kpiOnline: '当前在线', kpiGame: '正在游戏', kpiRegion: '覆盖国家/地区', kpiVAC: 'VAC封禁',
+            copySuccess: '已复制 SteamID 到剪贴板'
+        },
+        'en': {
+            title: 'Friends List', titleModal: 'Friends Deep Analytics',
+            tabSettings: 'Settings',
+            apiKeyLabel: 'Steam Web API Key', apiKeyPlaceholder: 'Paste your API Key here',
+            steamIdLabel: 'My SteamID64 (Auto-detect if empty)', steamIdPlaceholder: '17 digits, e.g. 76561198xxxxxxxxx',
+            btnSave: 'Save Settings', saveSuccess: 'Settings Saved',
+            noApiKeyTip: 'Please configure API Key in "Settings" first.',
+            apiKeyHelp: 'Get a free <b>API Key</b>: Visit <a href="https://steamcommunity.com/dev/apikey" target="_blank">steamcommunity.com/dev/apikey</a> → Enter domain → Register.',
+            btnFetch: 'Fetch Friends Data', fetching: 'Fetching friends list...',
+            fetchingDetail: 'Retrieved {current}/{total} friends...',
+            fetchSuccess: 'Total {total} friends', fetchFailed: 'Failed: {msg}',
+            searchPlaceholder: 'Search name/country...',
+            sortDaysDesc: 'Days (Long → Short)', sortDaysAsc: 'Days (Short → Long)',
+            sortStatusDesc: 'Status (Online First)', sortNameAsc: 'Name (A-Z)', sortNameDesc: 'Name (Z-A)',
+            sortCountryAsc: 'Country (A-Z)', sortCountryDesc: 'Country (Z-A)',
+            statusOffline: 'Offline', statusOnline: 'Online', statusBusy: 'Busy', statusAway: 'Away',
+            statusSnooze: 'Away', statusTrade: 'Looking to Trade', statusPlay: 'Looking to Play',
+            friendSince: 'Friend since: {date}', lastOnline: 'Last online: {time}', inGame: 'In-game: {game}',
+            noFriends: 'No friends data found',
+            footerReady: 'Ready', footerCount: '{count} friends', dayUnit: 'd', anonymous: 'Steam User',
+            quickChat: 'Launch Web Chat', quickManage: 'Manage Friends',
+            btnRefreshVAC: '🛡️ Refresh VAC', btnRefreshLevel: '⭐ Refresh Level',
+            levelChecking: 'Checking levels...', levelDone: 'Level check complete',
+            vacChecking: 'VAC checking...', vacNone: '🛡️ No VAC bans', vacBanned: '🛡️ <b>{n}</b> VAC banned', vacDaysAgo: '{n}d',
+            tblFriend: 'Friend', tblStatus: 'Status', tblCountry: 'Region',
+            tblSteamId: 'Steam ID', tblDays: 'Friend Days', tblLastOnline: 'Last Online', tblVAC: 'VAC',
+            kpiTotal: 'Total Friends', kpiOnline: 'Online Now', kpiGame: 'In-Game Now', kpiRegion: 'Regions Covered', kpiVAC: 'VAC Banned',
+            copySuccess: 'Copied SteamID to Clipboard'
+        }
+    };
+
+    const locale = (navigator.language || document.documentElement.lang || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+    const t = k => I18N[locale][k] || k;
+
+    // ==================== 国家/地区映射 ====================
+    const COUNTRY_MAP = {
+        CN:'中国',US:'美国',JP:'日本',KR:'韩国',TW:'中国台湾',HK:'中国香港',MO:'中国澳门',
+        SG:'新加坡',MY:'马来西亚',TH:'泰国',VN:'越南',ID:'印度尼西亚',PH:'菲律宾',
+        IN:'印度',AU:'澳大利亚',NZ:'新西兰',GB:'英国',DE:'德国',FR:'法国',IT:'意大利',
+        ES:'西班牙',RU:'俄罗斯',BR:'巴西',CA:'加拿大',MX:'墨西哥',AR:'阿根廷',CL:'智利',
+        SE:'瑞典',NO:'挪威',FI:'芬兰',DK:'丹麦',NL:'荷兰',BE:'比利时',AT:'奥地利',
+        CH:'瑞士',PL:'波兰',CZ:'捷克',PT:'葡萄牙',GR:'希腊',TR:'土耳其',
+        SA:'沙特阿拉伯',AE:'阿联酋',EG:'埃及',ZA:'南非',IL:'以色列',UA:'乌克兰',
+        RO:'罗马尼亚',HU:'匈牙利',SK:'斯洛伐克',BG:'保加利亚',HR:'克罗地亚',
+        SI:'斯洛文尼亚',LT:'立陶宛',LV:'拉脱维亚',EE:'爱沙尼亚',IE:'爱尔兰',
+        IS:'冰岛',LI:'列支敦士登',NE:'尼日尔',MC:'摩纳哥',LU:'卢森堡',MT:'马耳他',CY:'塞浦路斯',XK:'科索沃',VG:'英属维尔京群岛',CW:'库拉索'
+    };
+
+    function getCountryInfo(code) {
+        if (!code) return null;
+        const uc = code.toUpperCase();
+        const name = COUNTRY_MAP[uc] || uc;
+        return { name, flag: flagSvg(uc) };
+    }
+
+    // ==================== DOM 辅助构建函数 `h` ====================
+    const BOOL_ATTRS = new Set(['disabled', 'checked', 'selected', 'readonly', 'required', 'hidden', 'multiple', 'autofocus', 'open']);
+    function h(tag, props = {}, children = []) {
+        const el = document.createElement(tag);
+        for (const [k, v] of Object.entries(props)) {
+            if (v == null) continue;
+            if (k === 'style' && typeof v === 'object') {
+                const entries = Object.entries(v);
+                
+                for (const [sk, sv] of entries) {
+                    if (sk.startsWith('--')) el.style.setProperty(sk, sv);
+                    else { el.style[sk] = sv; }
+                }
+            } else if (k === 'dataset') {
+                Object.assign(el.dataset, v);
+            } else if (k.startsWith('on') && typeof v === 'function') {
+                el.addEventListener(k.slice(2).toLowerCase(), v);
+            } else if (k === 'text') {
+                el.textContent = v;
+            } else if (k === 'html') {
+                el.innerHTML = v;
+            } else if (BOOL_ATTRS.has(k)) {
+                v ? el.setAttribute(k, '') : el.removeAttribute(k);
+            } else {
+                el.setAttribute(k, v);
+            }
+        }
+        for (const c of children) {
+            if (c == null || c === false) continue;
+            el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+        }
+        return el;
+    }
+
+    // ==================== 数据状态与存储 ====================
+    const state = {
+        friendsData: [],
+        filteredFriends: [],
+        modalFiltered: [],
+        ownProfile: null,
+        searchQuery: '',
+        sortBy: 'days-desc',
+        activeTab: 'friends',
+        isLoading: false,
+        gameCategoryExpanded: true,
+        onlineCategoryExpanded: true,
+        newFriendsCategoryExpanded: true,
+        offlineCategoryExpanded: true,
+        modalSearch: '',
+        modalStatusFilter: 'all',
+        modalSortBy: 'days-desc',
+        modalPage: 1,
+        modalPageSize: 15,
+        disposers: [],
+        // VAC 状态
+        vacBanned: 0,
+        vacFinished: false,
+        vacProcessing: false,
+        vacQueue: [],
+        vacProcessed: 0,
+        // 家庭组状态
+        familyInfo: null,
+        familyGameList: null,
+        familyLoading: false,
+        familyPopupSteamid: null,
+        familyActiveTab: 'chart',
+        familyDyamicPage: 1,
+        familyDynamicPageSize: 15
+    };
+
+    const storage = {
+        getApiKey: () => GM_getValue('sfd_api_key', ''),
+        setApiKey: (val) => GM_setValue('sfd_api_key', val),
+        getSteamId: () => GM_getValue('sfd_steamid', ''),
+        setSteamId: (val) => GM_setValue('sfd_steamid', val),
+        getCachedData: () => {
+            const str = GM_getValue('sfd_cached_friends_data', '');
+            if (!str) return null;
+            try { return JSON.parse(str); } catch (e) { return null; }
+        },
+        setCachedData: (val) => GM_setValue('sfd_cached_friends_data', JSON.stringify(val)),
+        getCachedOwn: () => {
+            const str = GM_getValue('sfd_cached_own_profile', '');
+            if (!str) return null;
+            try { return JSON.parse(str); } catch (e) { return null; }
+        },
+        setCachedOwn: (val) => GM_setValue('sfd_cached_own_profile', JSON.stringify(val)),
+        getVACCache: () => {
+            const str = GM_getValue('sfd_vac_cache', '{}');
+            try { return JSON.parse(str); } catch (e) { return {}; }
+        },
+        setVACCache: (val) => GM_setValue('sfd_vac_cache', JSON.stringify(val)),
+        getLevelCache: () => {
+            const str = GM_getValue('sfd_level_cache', '{}');
+            try { return JSON.parse(str); } catch (e) { return {}; }
+        },
+        setLevelCache: (val) => GM_setValue('sfd_level_cache', JSON.stringify(val)),
+        getFamilyCache: () => {
+            const str = GM_getValue('sfd_family_cache', '');
+            if (!str) return null;
+            try { return JSON.parse(str); } catch (e) { return null; }
+        },
+        setFamilyCache: (val) => GM_setValue('sfd_family_cache', JSON.stringify(val))
+    };
+
+    // ==================== 工具函数 ====================
+    function requestSteamAPI(url) {
+        return new Promise((resolve, reject) => {
+            GM_xmlhttpRequest({
+                method: 'GET', url,
+                onload(resp) { try { resolve(JSON.parse(resp.responseText)); } catch (e) { reject(new Error('JSON parse failed')); } },
+                onerror(err) { reject(err); }
+            });
+        });
+    }
+
+    function detectCurrentSteamId() {
+        if (typeof unsafeWindow !== 'undefined' && unsafeWindow.g_steamID) return unsafeWindow.g_steamID;
+        const match = document.documentElement.innerHTML.match(/g_steamID\s*=\s*"(\d{17})"/);
+        return match ? match[1] : '';
+    }
+
+    function calcDays(since) {
+        if (!since) return { days: 0, text: '-' };
+        const diff = Math.max(0, Math.floor((Date.now() / 1000 - since) / 86400));
+        return { days: diff, text: `${diff}${t('dayUnit')}` };
+    }
+
+    function getDaysClass(days) {
+        if (days < 30) return 'new-friend';
+        if (days > 1000) return 'old-friend';
+        return 'normal';
+    }
+
+    function formatDate(ts) {
+        if (!ts) return '-';
+        return new Date(ts * 1000).toLocaleDateString(locale === 'zh-CN' ? 'zh-CN' : 'en-US');
+    }
+
+    function formatRelativeTime(ts) {
+        if (!ts) return '-';
+        const diff = Math.floor(Date.now() / 1000 - ts);
+        if (diff < 60) return locale === 'zh-CN' ? '刚刚' : 'just now';
+        if (diff < 3600) return locale === 'zh-CN' ? `${Math.floor(diff / 60)}分钟前` : `${Math.floor(diff / 60)}m ago`;
+        if (diff < 86400) return locale === 'zh-CN' ? `${Math.floor(diff / 3600)}小时前` : `${Math.floor(diff / 3600)}h ago`;
+        if (diff < 2592000) return locale === 'zh-CN' ? `${Math.floor(diff / 86400)}天前` : `${Math.floor(diff / 86400)}d ago`;
+        return formatDate(ts);
+    }
+
+    function getPersonaStateText(stateNum) {
+        const states = [t('statusOffline'), t('statusOnline'), t('statusBusy'), t('statusAway'), t('statusSnooze'), t('statusTrade'), t('statusPlay')];
+        return states[stateNum] || t('statusOffline');
+    }
+
+    function getPersonaStateClass(pstate, hasGame) {
+        if (hasGame) return 'in-game';
+        if (pstate > 0) return 'online';
+        return 'offline';
+    }
+
+    function showToast(msg) {
+        let toast = document.getElementById('sfd-toast-box');
+        if (!toast) { toast = h('div', { class: 'sfd-toast', id: 'sfd-toast-box' }); document.body.appendChild(toast); }
+        toast.textContent = msg;
+        toast.classList.add('sfd-toast-show');
+        setTimeout(() => toast.classList.remove('sfd-toast-show'), 3000);
+    }
+
+    // ==================== VAC 封禁检查系统 ====================
+    let vacXmlHttp = null;
+
+    function getVACShieldHTML(vacBanned, daysSinceLastBan) {
+        if (vacBanned) {
+            const daysText = daysSinceLastBan ? t('vacDaysAgo').replace('{n}', daysSinceLastBan) : '';
+            return `<span class="sfd-vac-shield-page banned">${daysText ? `<span class="sfd-vac-days">${daysText}</span> ` : ''}${ICONS.shieldRed}</span>`;
+        }
+        return `<span class="sfd-vac-shield-page clean">${ICONS.shieldGreen}</span>`;
+    }
+
+    function renderVACShieldOnPage(friendEl, vacBanned, daysSinceLastBan) {
+        if (!friendEl) return;
+        friendEl.style.position = 'relative';
+        const oldShield = friendEl.querySelector('.sfd-vac-shield-page');
+        if (oldShield) oldShield.remove();
+        friendEl.insertAdjacentHTML('beforeend', getVACShieldHTML(vacBanned, daysSinceLastBan));
+    }
+
+    function vacSetStatus(steamid, data) {
+        if (data.error) { state.vacProcessing = false; return; }
+        const friends = document.querySelectorAll('.friend_block_v2[data-steamid]');
+        for (const c of friends) {
+            if (c.dataset.steamid === steamid) {
+                const playerData = data.players && data.players[0];
+                if (!playerData) continue;
+                if (playerData.VACBanned) state.vacBanned++;
+                const cache = storage.getVACCache();
+                cache[steamid] = { VACBanned: playerData.VACBanned, DaysSinceLastBan: playerData.DaysSinceLastBan || 0, NumberOfVACBans: playerData.NumberOfVACBans || 0, timestamp: Date.now() };
+                storage.setVACCache(cache);
+                renderVACShieldOnPage(c, playerData.VACBanned, playerData.DaysSinceLastBan);
+            }
+        }
+        updateVACStatus();
+        state.vacProcessed++;
+        state.vacProcessing = false;
+    }
+
+    function updateVACStatus() {
+        const el = document.getElementById('sfd-vac-status');
+        if (!el) return;
+        if (state.vacFinished) {
+            el.innerHTML = state.vacBanned === 0 ? t('vacNone') : t('vacBanned').replace('{n}', state.vacBanned);
+        } else {
+            el.innerHTML = state.vacBanned === 0 ? t('vacChecking') : t('vacChecking') + ' (' + state.vacBanned + ')';
+        }
+    }
+
+    function startVACCheck(forceAll) {
+        const apiKey = storage.getApiKey();
+        if (!apiKey) return;
+        const friends = document.querySelectorAll('.friend_block_v2[data-steamid]');
+        state.vacBanned = 0; state.vacProcessed = 0; state.vacFinished = false; state.vacProcessing = false; state.vacQueue = [];
+
+        if (forceAll) {
+            for (const f of friends) state.vacQueue.push(f.dataset.steamid);
+        } else {
+            const cache = storage.getVACCache();
+            for (const f of friends) { if (!cache[f.dataset.steamid]) state.vacQueue.push(f.dataset.steamid); }
+        }
+
+        document.querySelectorAll('.sfd-vac-shield-page').forEach(s => s.remove());
+
+        if (state.vacQueue.length === 0) {
+            loadVACFromCache();
+            state.vacFinished = true;
+            updateVACStatus();
+            const refreshBtn = document.getElementById('sfd-vac-btn');
+            if (refreshBtn) refreshBtn.disabled = false;
+            return;
+        }
+
+        const bpWrap = document.getElementById('sfd-bottom-progress-wrap');
+        const bpBar = document.getElementById('sfd-bottom-progress');
+        if (bpWrap) bpWrap.style.display = '';
+        if (bpBar) bpBar.style.width = '0%';
+
+        if (XMLHttpRequest) vacXmlHttp = new XMLHttpRequest();
+
+        const refreshBtn = document.getElementById('sfd-vac-btn');
+        if (refreshBtn) refreshBtn.disabled = true;
+        updateVACStatus();
+
+        // 批量请求，每批100个
+        const BATCH_SIZE = 100;
+        const queue = [...state.vacQueue];
+        state.vacQueue = [];
+        const totalToFetch = queue.length;
+        let processedCount = 0;
+
+        async function processBatch() {
+            for (let i = 0; i < queue.length; i += BATCH_SIZE) {
+                const batch = queue.slice(i, i + BATCH_SIZE);
+                try {
+                    const data = await new Promise((resolve, reject) => {
+                        vacXmlHttp.open('GET', 'https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/?key=' + apiKey + '&steamids=' + batch.join(','), true);
+                        vacXmlHttp.onload = () => {
+                            if (vacXmlHttp.status === 200) {
+                                try { resolve(JSON.parse(vacXmlHttp.responseText)); } catch (e) { reject(e); }
+                            } else { reject(new Error('HTTP ' + vacXmlHttp.status)); }
+                        };
+                        vacXmlHttp.onerror = () => reject(new Error('Network error'));
+                        vacXmlHttp.send(null);
+                    });
+                    if (data.players) {
+                        for (const p of data.players) {
+                            vacSetStatus(p.SteamId, { players: [p] });
+                            processedCount++;
+                        }
+                    }
+                } catch (e) {
+                    batch.forEach(sid => { vacSetStatus(sid, { error: true }); processedCount++; });
+                }
+                if (bpBar) bpBar.style.width = Math.min(100, Math.round((processedCount / totalToFetch) * 100)) + '%';
+            }
+            // 完成
+            state.vacFinished = true;
+            state.vacProcessing = false;
+            updateVACStatus();
+            if (refreshBtn) refreshBtn.disabled = false;
+            if (bpBar) bpBar.style.width = '100%';
+            setTimeout(() => { if (bpWrap) bpWrap.style.display = 'none'; if (bpBar) bpBar.style.width = '0%'; }, 1500);
+        }
+        processBatch();
+    }
+
+    function loadVACFromCache() {
+        const cache = storage.getVACCache();
+        const friends = document.querySelectorAll('.friend_block_v2[data-steamid]');
+        let cached = 0;
+        state.vacBanned = 0;
+        for (const f of friends) {
+            const sid = f.dataset.steamid;
+            if (cache[sid]) { cached++; if (cache[sid].VACBanned) state.vacBanned++; renderVACShieldOnPage(f, cache[sid].VACBanned, cache[sid].DaysSinceLastBan); }
+        }
+        state.vacFinished = (cached === friends.length && friends.length > 0);
+        updateVACStatus();
+        return cached;
+    }
+
+    // ==================== 等级查询系统 ====================
+    function startLevelCheck(forceAll) {
+        const apiKey = storage.getApiKey();
+        if (!apiKey) return;
+        const friends = document.querySelectorAll('.friend_block_v2[data-steamid]');
+        const queue = [];
+
+        if (forceAll) {
+            for (const f of friends) queue.push(f.dataset.steamid);
+        } else {
+            const cache = storage.getLevelCache();
+            for (const f of friends) { if (!cache[f.dataset.steamid]) queue.push(f.dataset.steamid); }
+        }
+
+        if (queue.length === 0) {
+            loadLevelFromCache();
+            return;
+        }
+
+        const bpWrap = document.getElementById('sfd-bottom-progress-wrap');
+        const bpBar = document.getElementById('sfd-bottom-progress');
+        if (bpWrap) bpWrap.style.display = '';
+        if (bpBar) bpBar.style.width = '0%';
+
+        const levelBtn = document.getElementById('sfd-level-btn');
+        if (levelBtn) levelBtn.disabled = true;
+        setStatusText(t('levelChecking'));
+
+        const BATCH_SIZE = 50;
+        const totalToFetch = queue.length;
+        let processedCount = 0;
+
+        async function processBatch() {
+            const cache = storage.getLevelCache();
+            for (let i = 0; i < queue.length; i += BATCH_SIZE) {
+                const batch = queue.slice(i, i + BATCH_SIZE);
+                const results = await Promise.allSettled(batch.map(sid =>
+                    requestSteamAPI(`https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/?key=${apiKey}&steamid=${sid}`)
+                        .then(d => ({ sid, level: (d && d.response) ? (d.response.player_level || 0) : 0 }))
+                ));
+                results.forEach(r => {
+                    if (r.status === 'fulfilled') {
+                        cache[r.value.sid] = r.value.level;
+                        const fd = state.friendsData.find(x => x.steamid === r.value.sid);
+                        if (fd) fd.level = r.value.level;
+                    }
+                    processedCount++;
+                });
+                storage.setLevelCache(cache);
+                // 每批完成后立即渲染到页面和面板
+                loadLevelFromCache();
+                applyPanelFiltersAndSort();
+                rebuildPanelFriendsList();
+                setStatusText(t('levelChecking') + ' ' + processedCount + '/' + totalToFetch + ' ...');
+                if (bpBar) bpBar.style.width = Math.min(100, Math.round((processedCount / totalToFetch) * 100)) + '%';
+            }
+
+            if (levelBtn) levelBtn.disabled = false;
+            setStatusText(t('levelDone'));
+            if (bpBar) bpBar.style.width = '100%';
+            setTimeout(() => { if (bpWrap) bpWrap.style.display = 'none'; if (bpBar) bpBar.style.width = '0%'; }, 1500);
+        }
+        processBatch();
+    }
+
+    function loadLevelFromCache() {
+        const cache = storage.getLevelCache();
+        const friendBlocks = document.querySelectorAll('.friend_block_v2[data-steamid]');
+        for (const block of friendBlocks) {
+            const sid = block.dataset.steamid;
+            const level = cache[sid] || 0;
+            if (!level) continue;
+            const avatarEl = block.querySelector('.player_avatar');
+            if (!avatarEl) continue;
+            const oldLevel = avatarEl.querySelector('.sfd-name-tag-level');
+            if (oldLevel) oldLevel.remove();
+            avatarEl.style.position = 'relative';
+            avatarEl.style.overflow = 'visible';
+            avatarEl.insertAdjacentHTML('beforeend', `<span class="sfd-name-tag-level" title="Steam Lv.${level}">${level}</span>`);
+        }
+        // 同步到 state.friendsData
+        state.friendsData.forEach(fd => { fd.level = cache[fd.steamid] || fd.level || 0; });
+    }
+
+    // ==================== 批量数据拉取 ====================
+    async function fetchAllData(apiKey, steamId, progressCallback) {
+        const friendListData = await requestSteamAPI(
+            `https://api.steampowered.com/ISteamUser/GetFriendList/v1/?key=${apiKey}&steamid=${steamId}&relationship=friend`
+        );
+        if (!friendListData.friendslist || !friendListData.friendslist.friends) {
+            throw new Error('GetFriendList response invalid. Is your profile set to public?');
+        }
+
+        const rawFriends = friendListData.friendslist.friends;
+        const idsToFetch = [steamId, ...rawFriends.map(f => f.steamid)];
+        const totalIds = idsToFetch.length;
+        const summaries = [];
+
+        const size = 100;
+        for (let i = 0; i < totalIds; i += size) {
+            const batch = idsToFetch.slice(i, i + size);
+            if (progressCallback) progressCallback(i, totalIds - 1);
+            const sumData = await requestSteamAPI(
+                `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${apiKey}&steamids=${batch.join(',')}`
+            );
+            if (sumData.response && sumData.response.players) summaries.push(...sumData.response.players);
+        }
+
+        const summariesMap = new Map(summaries.map(p => [p.steamid, p]));
+        const ownSummary = summariesMap.get(steamId);
+
+        // 获取自家游戏数量
+        let ownGameCount = 0;
+        try {
+            const gamesData = await requestSteamAPI(
+                `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${apiKey}&steamid=${steamId}&include_appinfo=0&include_played_free_games=1&format=json`
+            );
+            if (gamesData && gamesData.response) ownGameCount = gamesData.response.game_count || 0;
+        } catch (e) { console.warn('[SFD] Failed to fetch own game count:', e); }
+
+        const ownCountryInfo = ownSummary ? getCountryInfo(ownSummary.loccountrycode) : null;
+        const ownData = ownSummary ? {
+            steamid: steamId, personaname: ownSummary.personaname,
+            avatar: ownSummary.avatarmedium || ownSummary.avatar,
+            avatarfull: ownSummary.avatarfull || ownSummary.avatar || '',
+            personastate: ownSummary.personastate !== undefined ? ownSummary.personastate : 0,
+            gameextrainfo: ownSummary.gameextrainfo || '',
+            loccountrycode: ownSummary.loccountrycode || '',
+            country_name: ownCountryInfo ? ownCountryInfo.name : '',
+            country_flag: ownCountryInfo ? ownCountryInfo.flag : '',
+            level: 0,
+            game_count: ownGameCount,
+            profileurl: ownSummary.profileurl || `https://steamcommunity.com/profiles/${steamId}/`,
+            timecreated: ownSummary.timecreated || 0
+        } : null;
+
+        // 从缓存恢复 VAC 和等级数据
+        const vacCache = storage.getVACCache();
+        const levelCache = storage.getLevelCache();
+
+        const enriched = rawFriends.map(f => {
+            const s = summariesMap.get(f.steamid) || {};
+            const daysInfo = calcDays(f.friend_since);
+            const countryInfo = getCountryInfo(s.loccountrycode);
+            const vacInfo = vacCache[f.steamid];
+            return {
+                steamid: f.steamid, friend_since: f.friend_since,
+                friend_days: daysInfo.days, friend_days_text: daysInfo.text,
+                friend_days_class: getDaysClass(daysInfo.days),
+                personaname: s.personaname || t('anonymous'),
+                avatar: s.avatarmedium || 'https://avatars.steamstatic.com/fef49e7fa7e1997310dd48961da2e7d95a5c7a56_medium.jpg',
+                loccountrycode: s.loccountrycode || '',
+                country_name: countryInfo ? countryInfo.name : '',
+                country_flag: countryInfo ? countryInfo.flag : '',
+                personastate: s.personastate !== undefined ? s.personastate : 0,
+                lastlogoff: s.lastlogoff || 0,
+                gameextrainfo: s.gameextrainfo || '',
+                vac_banned: vacInfo ? vacInfo.VACBanned : false,
+                vac_days_since_last_ban: vacInfo ? (vacInfo.DaysSinceLastBan || 0) : 0,
+                vac_number_of_bans: vacInfo ? (vacInfo.NumberOfVACBans || 0) : 0,
+                level: levelCache[f.steamid] || 0
+            };
+        });
+        return { friends: enriched, own: ownData };
+    }
+
+    // ==================== UI 创建与渲染 ====================
+    let panelTrigger, listTrigger, panelEl, modalEl;
+
+    function initUI() {
+        panelTrigger = h('button', {
+            class: 'sfd-trigger-panel', title: t('title'),
+            html: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+            onClick: () => { panelEl.classList.toggle('sfd-show'); if (panelEl.classList.contains('sfd-show')) renderActiveTab(); }
+        });
+        document.body.appendChild(panelTrigger);
+
+        listTrigger = h('button', {
+            class: 'sfd-trigger-list', title: t('titleModal'),
+            html: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+            onClick: () => {
+                modalEl.classList.toggle('sfd-show');
+                if (modalEl.classList.contains('sfd-show')) { applyModalFiltersAndSort(); renderModalView(); }
+            }
+        });
+        document.body.appendChild(listTrigger);
+
+        panelEl = h('div', { class: 'sfd-panel', id: 'sfd-panel' }, [
+            h('div', { class: 'sfd-header' }, [
+                h('h3', {}, [h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' }, html: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:#3b82f6;flex-shrink:0"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> ${t('title')}` })]),
+                h('div', { class: 'sfd-header-actions' }, [
+                    h('button', { class: 'sfd-header-btn', html: ICONS.settings, id: 'sfd-settings-btn', title: t('tabSettings'), onClick: toggleSettings }),
+                    h('button', { class: 'sfd-header-btn sfd-header-btn-close', html: ICONS.close, onClick: () => panelEl.classList.remove('sfd-show') })
+                ])
+            ]),
+            h('div', { class: 'sfd-content', id: 'sfd-content' }),
+            h('div', { class: 'sfd-footer' }, [
+                h('span', { id: 'sfd-status-txt', text: t('footerReady') }),
+                h('span', { id: 'sfd-stats-txt', text: '' }),
+                h('span', { class: 'sfd-vac-status', id: 'sfd-vac-status', text: '' })
+            ])
+        ]);
+        document.body.appendChild(panelEl);
+        makeDraggable(panelEl, panelEl.querySelector('.sfd-header'));
+
+        panelEl.addEventListener('wheel', (e) => {
+            const scrollable = e.target.closest('.sfd-content, .sfd-friends-scroll-container');
+            if (scrollable) {
+                const { scrollTop, scrollHeight, clientHeight } = scrollable;
+                const atTop = e.deltaY < 0 && scrollTop <= 0;
+                const atBottom = e.deltaY > 0 && scrollTop + clientHeight >= scrollHeight;
+                if (!atTop && !atBottom) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    scrollable.scrollTop += e.deltaY;
+                }
+            }
+        }, { passive: false });
+
+        modalEl = h('div', { class: 'sfd-modal', id: 'sfd-modal' }, [
+            h('div', { class: 'sfd-modal-content' }, [
+                h('div', { class: 'sfd-modal-header' }, [
+                    h('h2', {}, [
+                        h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px' }, html: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:#10b981;flex-shrink:0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> ${t('titleModal')}` })
+                    ]),
+                    h('button', { class: 'sfd-modal-close', html: ICONS.close, title: '关闭', onClick: () => modalEl.classList.remove('sfd-show') })
+                ]),
+                h('div', { class: 'sfd-modal-body' }, [
+                    h('div', { class: 'sfd-modal-sticky' }, [
+                        h('div', { class: 'sfd-kpi-container' }, [
+                            h('div', { class: 'sfd-kpi-card' }, [
+                                h('div', { class: 'sfd-kpi-icon-wrap', html: ICONS.friend }),
+                                h('div', { class: 'sfd-kpi-text' }, [
+                                    h('div', { class: 'sfd-kpi-lbl', text: t('kpiTotal') }),
+                                    h('div', { class: 'sfd-kpi-val', id: 'sfd-kpi-total', text: '0' })
+                                ])
+                            ]),
+                            h('div', { class: 'sfd-kpi-card' }, [
+                                h('div', { class: 'sfd-kpi-icon-wrap', html: ICONS.user }),
+                                h('div', { class: 'sfd-kpi-text' }, [
+                                    h('div', { class: 'sfd-kpi-lbl', text: t('kpiOnline') }),
+                                    h('div', { class: 'sfd-kpi-val', id: 'sfd-kpi-online', text: '0' })
+                                ])
+                            ]),
+                            h('div', { class: 'sfd-kpi-card' }, [
+                                h('div', { class: 'sfd-kpi-icon-wrap', html: ICONS.game }),
+                                h('div', { class: 'sfd-kpi-text' }, [
+                                    h('div', { class: 'sfd-kpi-lbl', text: t('kpiGame') }),
+                                    h('div', { class: 'sfd-kpi-val', id: 'sfd-kpi-ingame', text: '0' })
+                                ])
+                            ]),
+                            h('div', { class: 'sfd-kpi-card' }, [
+                                h('div', { class: 'sfd-kpi-icon-wrap', html: ICONS.globe }),
+                                h('div', { class: 'sfd-kpi-text' }, [
+                                    h('div', { class: 'sfd-kpi-lbl', text: t('kpiRegion') }),
+                                    h('div', { class: 'sfd-kpi-val', id: 'sfd-kpi-regions', text: '0' })
+                                ])
+                            ]),
+                            h('div', { class: 'sfd-kpi-card' }, [
+                                h('div', { class: 'sfd-kpi-icon-wrap', html: ICONS.shieldRed }),
+                                h('div', { class: 'sfd-kpi-text' }, [
+                                    h('div', { class: 'sfd-kpi-lbl', text: t('kpiVAC') }),
+                                    h('div', { class: 'sfd-kpi-val', id: 'sfd-kpi-vac', text: '0' })
+                                ])
+                            ])
+                        ]),
+                        h('div', { class: 'sfd-filter-toolbar' }, [
+                            h('input', {
+                                type: 'text', class: 'sfd-input sfd-modal-search', id: 'sfd-modal-search',
+                                placeholder: t('searchPlaceholder'),
+                                onInput: (e) => { state.modalSearch = e.target.value.trim().toLowerCase(); state.modalPage = 1; applyModalFiltersAndSort(); renderModalTable(); }
+                            }),
+                            h('div', { class: 'sfd-status-segmented', id: 'sfd-status-filter' }, [
+                                h('button', { class: 'sfd-seg-btn active', dataset: { filter: 'all' }, text: '全部', onClick: switchStatusFilter }),
+                                h('button', { class: 'sfd-seg-btn', dataset: { filter: 'online' }, text: '在线', onClick: switchStatusFilter }),
+                                h('button', { class: 'sfd-seg-btn', dataset: { filter: 'ingame' }, text: '游戏中', onClick: switchStatusFilter }),
+                                h('button', { class: 'sfd-seg-btn', dataset: { filter: 'offline' }, text: '离线', onClick: switchStatusFilter })
+                            ]),
+                            h('select', {
+                                class: 'sfd-sort-select', id: 'sfd-modal-sort',
+                                onInput: (e) => { state.modalSortBy = e.target.value; state.modalPage = 1; applyModalFiltersAndSort(); renderModalTable(); }
+                            }, [
+                                h('option', { value: 'days-desc', text: t('sortDaysDesc') }),
+                                h('option', { value: 'days-asc', text: t('sortDaysAsc') }),
+                                h('option', { value: 'status-desc', text: t('sortStatusDesc') }),
+                                h('option', { value: 'name-asc', text: t('sortNameAsc') }),
+                                h('option', { value: 'name-desc', text: t('sortNameDesc') }),
+                                h('option', { value: 'country-asc', text: t('sortCountryAsc') }),
+                                h('option', { value: 'country-desc', text: t('sortCountryDesc') })
+                            ]),
+                            h('div', { class: 'sfd-pagination' }, [
+                                h('button', { class: 'sfd-btn sfd-btn-secondary', id: 'sfd-pg-prev', text: '上一页', onClick: () => changePage(-1) }),
+                                h('span', { class: 'sfd-pg-info', id: 'sfd-pg-info', text: '第 1 / 1 页' }),
+                                h('button', { class: 'sfd-btn sfd-btn-secondary', id: 'sfd-pg-next', text: '下一页', onClick: () => changePage(1) })
+                            ])
+                        ]),
+                    ]),
+                    h('div', { class: 'sfd-table-wrapper' }, [
+                        h('table', { class: 'sfd-data-table' }, [
+                            h('thead', {}, [
+                                h('tr', {}, [
+                                    h('th', { style: { width: '220px' }, text: t('tblFriend') }),
+                                    h('th', { style: { width: '80px', textAlign: 'center' }, text: t('tblVAC') }),
+                                    h('th', { style: { width: '180px' }, text: t('tblStatus') }),
+                                    h('th', { style: { width: '140px' }, text: t('tblCountry') }),
+                                    h('th', { style: { width: '180px' }, text: t('tblSteamId') }),
+                                    h('th', { style: { width: '120px' }, text: t('tblDays') }),
+                                    h('th', { style: { width: '130px' }, text: t('tblLastOnline') })
+                                ])
+                            ]),
+                            h('tbody', { id: 'sfd-modal-tbody' })
+                        ])
+                    ])
+                ])
+            ])
+        ]);
+        document.body.appendChild(modalEl);
+
+        modalEl.addEventListener('wheel', (e) => {
+            const scrollable = e.target.closest('.sfd-modal-body, .sfd-table-wrapper');
+            if (scrollable) {
+                const { scrollTop, scrollHeight, clientHeight } = scrollable;
+                const atTop = e.deltaY < 0 && scrollTop <= 0;
+                const atBottom = e.deltaY > 0 && scrollTop + clientHeight >= scrollHeight;
+                if (!atTop && !atBottom) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    scrollable.scrollTop += e.deltaY;
+                }
+            } else { e.preventDefault(); }
+        }, { passive: false });
+
+        const cachedFriends = storage.getCachedData();
+        const cachedOwn = storage.getCachedOwn();
+        if (cachedFriends && cachedFriends.length) {
+            state.friendsData = cachedFriends;
+            state.ownProfile = cachedOwn;
+            applyPanelFiltersAndSort();
+            applyModalFiltersAndSort();
+        }
+    }
+
+    function toggleSettings() {
+        state.activeTab = state.activeTab === 'settings' ? 'friends' : 'settings';
+        const btn = document.getElementById('sfd-settings-btn');
+        if (btn) btn.classList.toggle('sfd-active', state.activeTab === 'settings');
+        renderActiveTab();
+    }
+
+    function renderActiveTab() {
+        const container = document.getElementById('sfd-content');
+        if (!container) return;
+        container.innerHTML = '';
+        if (state.activeTab === 'settings') renderSettingsTab(container);
+        else renderFriendsTab(container);
+        updateFooterStatus();
+    }
+
+    function renderSettingsTab(parent) {
+        parent.appendChild(h('div', { class: 'sfd-tip', html: '⚠️ ' + t('apiKeyHelp') }));
+        parent.appendChild(h('div', { class: 'sfd-form-group' }, [
+            h('label', { text: t('apiKeyLabel') }),
+            h('input', { type: 'password', class: 'sfd-input', id: 'sfd-key-input', value: storage.getApiKey(), placeholder: t('apiKeyPlaceholder') })
+        ]));
+        parent.appendChild(h('div', { class: 'sfd-form-group' }, [
+            h('label', { text: t('steamIdLabel') }),
+            h('input', { type: 'text', class: 'sfd-input', id: 'sfd-id-input', value: storage.getSteamId() || detectCurrentSteamId(), placeholder: t('steamIdPlaceholder') })
+        ]));
+
+        const saveStatus = h('span', { style: { fontSize: '12px', color: 'var(--sfd-accent-green)' } });
+        const saveBtn = h('button', {
+            class: 'sfd-btn sfd-btn-primary', text: '💾 ' + t('btnSave'),
+            onClick: () => {
+                storage.setApiKey(document.getElementById('sfd-key-input').value.trim());
+                storage.setSteamId(document.getElementById('sfd-id-input').value.trim());
+                saveStatus.textContent = '✅ ' + t('saveSuccess');
+                setTimeout(() => { saveStatus.textContent = ''; toggleSettings(); }, 800);
+            }
+        });
+        parent.appendChild(h('div', { class: 'sfd-btn-row' }, [saveBtn, saveStatus]));
+    }
+
+    function renderFriendsTab(parent) {
+        const apiKey = storage.getApiKey();
+        if (!apiKey) { parent.appendChild(h('div', { class: 'sfd-tip', text: '⚠️ ' + t('noApiKeyTip') })); return; }
+
+        // 顶部工具栏（按钮+搜索+排序）
+        const fetchBtn = h('button', {
+            class: 'sfd-btn sfd-btn-success sfd-btn-sm', title: t('btnFetch'),
+            html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>',
+            id: 'sfd-fetch-btn', disabled: state.isLoading, onClick: startDataProcess
+        });
+        const vacBtn = h('button', {
+            class: 'sfd-btn sfd-btn-warning sfd-btn-sm', title: t('btnRefreshVAC'),
+            html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/></svg>',
+            id: 'sfd-vac-btn', onClick: () => { storage.setVACCache({}); state.vacBanned = 0; state.vacFinished = false; startVACCheck(true); }
+        });
+        const levelBtn = h('button', {
+            class: 'sfd-btn sfd-btn-primary sfd-btn-sm', title: t('btnRefreshLevel'),
+            html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg>',
+            id: 'sfd-level-btn', onClick: () => { storage.setLevelCache({}); startLevelCheck(true); }
+        });
+        parent.appendChild(h('div', { class: 'sfd-toolbar' }, [
+            fetchBtn, vacBtn, levelBtn,
+            h('input', {
+                type: 'text', class: 'sfd-input sfd-search-box', placeholder: '🔍 ' + t('searchPlaceholder'), value: state.searchQuery,
+                onInput: (e) => { state.searchQuery = e.target.value.trim().toLowerCase(); applyPanelFiltersAndSort(); rebuildPanelFriendsList(); }
+            }),
+            h('select', {
+                class: 'sfd-sort-select',
+                onInput: (e) => { state.sortBy = e.target.value; applyPanelFiltersAndSort(); rebuildPanelFriendsList(); }
+            }, [
+                h('option', { value: 'days-desc', text: t('sortDaysDesc'), selected: state.sortBy === 'days-desc' }),
+                h('option', { value: 'days-asc', text: t('sortDaysAsc'), selected: state.sortBy === 'days-asc' }),
+                h('option', { value: 'status-desc', text: t('sortStatusDesc'), selected: state.sortBy === 'status-desc' }),
+                h('option', { value: 'name-asc', text: t('sortNameAsc'), selected: state.sortBy === 'name-asc' }),
+                h('option', { value: 'name-desc', text: t('sortNameDesc'), selected: state.sortBy === 'name-desc' })
+            ])
+        ]));
+
+        // 个人 Profile 卡片（美化版：头像+名称+ID+等级+地区+状态+操作按钮）
+        if (state.ownProfile) {
+            const p = state.ownProfile;
+            const hasGame = !!p.gameextrainfo;
+            const stateCls = getPersonaStateClass(p.personastate, hasGame);
+
+            const card = h('div', { class: 'sfd-own-card-new' }, [
+                // 头像区
+                h('a', { href: p.profileurl || `https://steamcommunity.com/profiles/${p.steamid}`, target: '_blank', style: { flexShrink: '0' } }, [
+                    h('div', { class: 'sfd-own-avatar-wrap' }, [
+                        h('img', { class: 'sfd-own-avatar-new', src: p.avatar, loading: 'lazy' }),
+                        h('span', { class: `sfd-status-dot ${stateCls}` })
+                    ])
+                ]),
+                // 信息区
+                h('div', { class: 'sfd-own-detail' }, [
+                    // 第一行：名称 + 等级 + 游戏数
+                    h('div', { class: 'sfd-own-row-top' }, [
+                        h('a', { class: 'sfd-own-name-link', href: p.profileurl || `https://steamcommunity.com/profiles/${p.steamid}`, target: '_blank', text: p.personaname }),
+                        h('div', { class: 'sfd-own-badges' }, [
+                            p.level > 0 ? h('span', { class: 'sfd-own-level-badge', title: `Steam 等级 ${p.level}` }, [
+                                h('span', { html: ICONS.level }),
+                                h('span', { text: String(p.level), style: { fontWeight: '700', fontSize: '11px', color: '#f59e0b' } })
+                            ]) : null,
+                            p.game_count > 0 ? h('span', { class: 'sfd-own-game-badge', title: `拥有 ${p.game_count} 款游戏` }, [
+                                h('span', { html: ICONS.package }),
+                                h('span', { text: String(p.game_count), style: { fontWeight: '700', fontSize: '11px', color: '#22c55e' } })
+                            ]) : null
+                        ])
+                    ]),
+                    // 第二行：SteamID + 复制按钮
+                    h('div', { class: 'sfd-own-row-id' }, [
+                        h('span', { class: 'sfd-own-steamid', text: p.steamid }),
+                        h('button', {
+                            class: 'sfd-copy-btn', html: ICONS.copy, title: '复制 SteamID',
+                            onClick: (e) => { e.preventDefault(); e.stopPropagation(); GM_setClipboard(p.steamid); showToast(t('copySuccess')); }
+                        })
+                    ]),
+                    // 第三行：地区 + 状态
+                    h('div', { class: 'sfd-own-row-bottom' }, [
+                        p.country_name ? h('span', { class: 'sfd-own-country', title: p.country_name }, [
+                            h('span', { html: p.country_flag, style: { display: 'inline-flex', alignItems: 'center', flexShrink: '0' } }),
+                            h('span', { text: p.country_name })
+                        ]) : null,
+                        hasGame
+                            ? h('span', { class: 'sfd-own-game-tag', text: `🎮 ${p.gameextrainfo}`, title: p.gameextrainfo })
+                            : h('span', { class: `sfd-own-status-tag ${stateCls}`, text: getPersonaStateText(p.personastate) })
+                    ])
+                ]),
+                // 操作按钮区（SVG 图标）
+                h('div', { class: 'sfd-own-actions' }, [
+                    h('button', {
+                        class: 'sfd-own-act-btn', title: t('quickChat'), html: ICONS.chat,
+                        onClick: () => { typeof LaunchWebChat === 'function' ? LaunchWebChat() : window.open('https://steamcommunity.com/chat/', '_blank'); }
+                    }),
+                    h('button', {
+                        class: 'sfd-own-act-btn sfd-family-trigger-btn', title: locale === 'zh-CN' ? '家庭组' : 'Family Group', html: ICONS.family,
+                        onClick: (e) => { e.preventDefault(); e.stopPropagation(); showFamilyPopup(detectCurrentSteamId(), e); }
+                    })
+                ])
+            ]);
+            parent.appendChild(card);
+        }
+
+        if (!state.friendsData || !state.friendsData.length) {
+            parent.appendChild(h('div', { style: { textAlign: 'center', padding: '24px', color: 'var(--sfd-text-secondary)', fontSize: '13px' }, text: t('noFriends') }));
+            return;
+        }
+
+        const scrollContainer = h('div', { class: 'sfd-friends-scroll-container', id: 'sfd-friends-scroll-container' });
+        parent.appendChild(scrollContainer);
+        // 底部进度条
+        parent.appendChild(h('div', { class: 'sfd-bottom-progress-wrap', id: 'sfd-bottom-progress-wrap', style: { display: 'none' } }, [
+            h('div', { class: 'sfd-bottom-progress', id: 'sfd-bottom-progress' })
+        ]));
+        rebuildPanelFriendsList();
+    }
+
+    function rebuildPanelFriendsList() {
+        const scrollContainer = document.getElementById('sfd-friends-scroll-container');
+        if (!scrollContainer) return;
+        scrollContainer.innerHTML = '';
+
+        const inGameFriends = state.filteredFriends.filter(f => !!f.gameextrainfo);
+        const newFriends = state.filteredFriends.filter(f => f.friend_days !== undefined && f.friend_days < 30);
+        const onlineFriends = state.filteredFriends.filter(f => !f.gameextrainfo && f.personastate > 0 && (f.friend_days === undefined || f.friend_days >= 30));
+        const offlineFriends = state.filteredFriends.filter(f => !f.gameextrainfo && f.personastate === 0 && (f.friend_days === undefined || f.friend_days >= 30));
+
+        const renderFriendItem = (f) => {
+            const hasGame = !!f.gameextrainfo;
+            const stateCls = getPersonaStateClass(f.personastate, hasGame);
+            const sinceText = t('friendSince').replace('{date}', formatDate(f.friend_since));
+            let titleDetail = sinceText;
+            if (hasGame) titleDetail += `\n${t('inGame').replace('{game}', f.gameextrainfo)}`;
+            else if (f.personastate === 0 && f.lastlogoff) titleDetail += `\n${t('lastOnline').replace('{time}', formatDate(f.lastlogoff) + ' ' + new Date(f.lastlogoff*1000).toLocaleTimeString())}`;
+
+            const vacShieldEl = f.vac_banned
+                ? h('span', { class: 'sfd-vac-shield-panel', html: ICONS.shieldRed, title: `VAC Banned - ${f.vac_days_since_last_ban}${t('dayUnit')}` })
+                : h('span', { class: 'sfd-vac-shield-panel', html: ICONS.shieldGreen, title: 'VAC Clean' });
+
+            return h('a', {
+                class: 'sfd-friend-item', href: `https://steamcommunity.com/profiles/${f.steamid}`, target: '_blank', title: titleDetail
+            }, [
+                h('div', { class: 'sfd-avatar-wrap' }, [
+                    h('img', { class: 'sfd-friend-avatar', src: f.avatar, loading: 'lazy' }),
+                    h('span', { class: `sfd-status-dot ${stateCls}` })
+                ]),
+                h('div', { class: 'sfd-friend-info' }, [
+                    h('div', { class: 'sfd-friend-name-row' }, [
+                        f.level ? h('span', { class: 'sfd-panel-level', title: `Steam Lv.${f.level}`, text: `⭐${f.level}` }) : null,
+                        h('span', { class: 'sfd-friend-name', text: f.personaname }),
+                        vacShieldEl
+                    ]),
+                    h('div', { class: 'sfd-friend-tags' }, [
+                        h('span', { class: `sfd-badge sfd-badge-days ${f.friend_days_class}`, text: `🤝 ${f.friend_days_text}` }),
+                        f.country_name ? h('span', { class: 'sfd-badge sfd-badge-country', html: `${f.country_flag} ${f.country_name}` }) : null,
+                        h('span', { class: `sfd-badge sfd-badge-status ${stateCls}`, text: hasGame ? `🎮 ${f.gameextrainfo}` : getPersonaStateText(f.personastate) })
+                    ])
+                ])
+            ]);
+        };
+
+        if (inGameFriends.length) {
+            const arrowIcon = h('span', { class: 'sfd-category-arrow', html: state.gameCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown });
+            const catHeader = h('div', {
+                class: 'sfd-category-header sfd-collapsible',
+                onClick: () => { state.gameCategoryExpanded = !state.gameCategoryExpanded; const listEl = document.getElementById('sfd-cat-list-ingame'); if (listEl) listEl.classList.toggle('sfd-collapsed', !state.gameCategoryExpanded); arrowIcon.innerHTML = state.gameCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown; }
+            }, [ h('span', { class: 'sfd-category-title', text: `🎮 游戏中的好友 (${inGameFriends.length})` }), arrowIcon ]);
+            const catList = h('div', { class: `sfd-category-list ${state.gameCategoryExpanded ? '' : 'sfd-collapsed'}`, id: 'sfd-cat-list-ingame' }, inGameFriends.map(renderFriendItem));
+            scrollContainer.appendChild(h('div', { class: 'sfd-category-group cat-ingame' }, [catHeader, catList]));
+        }
+
+        if (onlineFriends.length) {
+            const arrowIcon = h('span', { class: 'sfd-category-arrow', html: state.onlineCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown });
+            const catHeader = h('div', {
+                class: 'sfd-category-header sfd-collapsible',
+                onClick: () => { state.onlineCategoryExpanded = !state.onlineCategoryExpanded; const listEl = document.getElementById('sfd-cat-list-online'); if (listEl) listEl.classList.toggle('sfd-collapsed', !state.onlineCategoryExpanded); arrowIcon.innerHTML = state.onlineCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown; }
+            }, [ h('span', { class: 'sfd-category-title', text: `🟢 在线的好友 (${onlineFriends.length})` }), arrowIcon ]);
+            const catList = h('div', { class: `sfd-category-list ${state.onlineCategoryExpanded ? '' : 'sfd-collapsed'}`, id: 'sfd-cat-list-online' }, onlineFriends.map(renderFriendItem));
+            scrollContainer.appendChild(h('div', { class: 'sfd-category-group cat-online' }, [catHeader, catList]));
+        }
+
+        if (newFriends.length) {
+            const arrowIcon = h('span', { class: 'sfd-category-arrow', html: state.newFriendsCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown });
+            const catHeader = h('div', {
+                class: 'sfd-category-header sfd-collapsible',
+                onClick: () => { state.newFriendsCategoryExpanded = !state.newFriendsCategoryExpanded; const listEl = document.getElementById('sfd-cat-list-new'); if (listEl) listEl.classList.toggle('sfd-collapsed', !state.newFriendsCategoryExpanded); arrowIcon.innerHTML = state.newFriendsCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown; }
+            }, [ h('span', { class: 'sfd-category-title', html: '<svg viewBox="0 0 16 16" width="14" height="14" style="vertical-align:middle;margin-right:4px"><circle cx="8" cy="8" r="7" fill="#E53935" opacity="0.9"/><path d="M8 3l1.2 2.8L12 7l-2.4 1.8L10.4 12 8 10.2 5.6 12l.8-3.2L4 7l2.8-1.2z" fill="#fff"/></svg> <span style="color:#E53935">30天好友</span> (' + newFriends.length + ')' }), arrowIcon ]);
+            const catList = h('div', { class: `sfd-category-list ${state.newFriendsCategoryExpanded ? '' : 'sfd-collapsed'}`, id: 'sfd-cat-list-new' }, newFriends.map(renderFriendItem));
+            scrollContainer.appendChild(h('div', { class: 'sfd-category-group cat-new' }, [catHeader, catList]));
+        }
+
+        if (offlineFriends.length) {
+            const arrowIcon = h('span', { class: 'sfd-category-arrow', html: state.offlineCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown });
+            const catHeader = h('div', {
+                class: 'sfd-category-header sfd-collapsible',
+                onClick: () => { state.offlineCategoryExpanded = !state.offlineCategoryExpanded; const listEl = document.getElementById('sfd-cat-list-offline'); if (listEl) listEl.classList.toggle('sfd-collapsed', !state.offlineCategoryExpanded); arrowIcon.innerHTML = state.offlineCategoryExpanded ? ICONS.chevronUp : ICONS.chevronDown; }
+            }, [ h('span', { class: 'sfd-category-title', text: `⚪ 离线的好友 (${offlineFriends.length})` }), arrowIcon ]);
+            const catList = h('div', { class: `sfd-category-list ${state.offlineCategoryExpanded ? '' : 'sfd-collapsed'}`, id: 'sfd-cat-list-offline' }, offlineFriends.map(renderFriendItem));
+            scrollContainer.appendChild(h('div', { class: 'sfd-category-group cat-offline' }, [catHeader, catList]));
+        }
+
+        if (!inGameFriends.length && !onlineFriends.length && !offlineFriends.length) {
+            scrollContainer.appendChild(h('div', { style: { textAlign: 'center', padding: '24px', color: 'var(--sfd-text-secondary)', fontSize: '13px' }, text: t('noFriends') }));
+        }
+    }
+
+    // ==================== 深度分析大列表模态框渲染 ====================
+    function switchStatusFilter(e) {
+        const btn = e.currentTarget;
+        document.querySelectorAll('#sfd-status-filter .sfd-seg-btn').forEach(el => el.classList.remove('active'));
+        btn.classList.add('active');
+        state.modalStatusFilter = btn.dataset.filter;
+        state.modalPage = 1;
+        applyModalFiltersAndSort(); renderModalTable();
+    }
+
+    function renderModalView() {
+        const totalCount = state.friendsData.length;
+        const onlineCount = state.friendsData.filter(f => f.personastate > 0).length;
+        const ingameCount = state.friendsData.filter(f => !!f.gameextrainfo).length;
+        const vacBannedCount = state.friendsData.filter(f => f.vac_banned).length;
+        const regionsSet = new Set();
+        state.friendsData.forEach(f => { if (f.loccountrycode) regionsSet.add(f.loccountrycode.toUpperCase()); });
+        document.getElementById('sfd-kpi-total').textContent = totalCount;
+        document.getElementById('sfd-kpi-online').textContent = onlineCount;
+        document.getElementById('sfd-kpi-ingame').textContent = ingameCount;
+        document.getElementById('sfd-kpi-regions').textContent = regionsSet.size;
+        document.getElementById('sfd-kpi-vac').textContent = vacBannedCount;
+        renderModalTable();
+    }
+
+    function renderModalTable() {
+        const tbody = document.getElementById('sfd-modal-tbody');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        if (!state.modalFiltered.length) {
+            tbody.appendChild(h('tr', {}, [h('td', { colspan: '7', style: { textAlign: 'center', padding: '40px', color: 'var(--sfd-text-secondary)', fontSize: '13px' }, text: t('noFriends') })]));
+            updatePaginationControls(0); return;
+        }
+
+        const start = (state.modalPage - 1) * state.modalPageSize;
+        const pageList = state.modalFiltered.slice(start, start + state.modalPageSize);
+
+        pageList.forEach(f => {
+            const hasGame = !!f.gameextrainfo;
+            const stateCls = getPersonaStateClass(f.personastate, hasGame);
+            const avatarCol = h('td', {}, [
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px' } }, [
+                    h('div', { style: { position: 'relative', width: '38px', height: '38px', flexShrink: '0' } }, [
+                        h('img', { class: `sfd-tbl-avatar sfd-tbl-avatar-border ${stateCls}`, src: f.avatar }),
+                        h('span', { class: `sfd-status-dot ${stateCls}` })
+                    ]),
+                    h('a', { class: 'sfd-tbl-friend-name', href: `https://steamcommunity.com/profiles/${f.steamid}`, target: '_blank', text: f.personaname })
+                ])
+            ]);
+            const vacCol = h('td', { style: { textAlign: 'center' } }, [
+                h('span', {
+                    class: `sfd-badge sfd-badge-vac ${f.vac_banned ? 'banned' : 'clean'}`,
+                    html: f.vac_banned ? `${ICONS.shieldRed} ${f.vac_days_since_last_ban}${t('dayUnit')}` : ICONS.shieldGreen,
+                    title: f.vac_banned ? `VAC Banned - ${f.vac_number_of_bans} ban(s), ${f.vac_days_since_last_ban}${t('dayUnit')} ago` : 'VAC Clean'
+                })
+            ]);
+            const statusCol = h('td', {}, [
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', alignItems: 'flex-start', maxWidth: '100%' } }, [
+                    h('span', { class: `sfd-badge sfd-badge-status ${stateCls}`, text: hasGame ? '游戏中' : getPersonaStateText(f.personastate) }),
+                    hasGame ? h('span', { style: { fontSize: '11px', color: 'var(--sfd-accent-purple)', fontWeight: '600', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '172px' }, title: f.gameextrainfo, text: `🎮 ${f.gameextrainfo}` }) : null
+                ])
+            ]);
+            const countryCol = h('td', {}, [
+                f.country_name ? h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' }, title: f.loccountrycode.toUpperCase() }, [
+                    h('span', { style: { display: 'inline-block' }, html: f.country_flag }),
+                    h('span', { text: f.country_name })
+                ]) : h('span', { style: { color: 'var(--sfd-text-secondary)', fontSize: '12px' }, text: '-' })
+            ]);
+            const steamidCol = h('td', {}, [
+                h('span', { style: { fontFamily: 'monospace', color: '#6b7685', fontSize: '12px' }, text: f.steamid }),
+                h('button', {
+                    class: 'sfd-copy-btn', html: ICONS.copy, title: '复制 SteamID',
+                    onClick: () => { GM_setClipboard(f.steamid); showToast(t('copySuccess')); }
+                })
+            ]);
+            const daysCol = h('td', {}, [
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } }, [
+                    h('span', { class: `sfd-tbl-tag-days ${f.friend_days_class}`, text: f.friend_days_text }),
+                    h('span', { style: { fontSize: '10px', color: 'var(--sfd-text-secondary)' }, text: formatDate(f.friend_since) })
+                ])
+            ]);
+            const isRecent = f.lastlogoff && (Date.now() / 1000 - f.lastlogoff) < 3600;
+            const lastOnlineCol = h('td', {}, [
+                h('span', { style: { color: isRecent ? 'var(--sfd-accent-green)' : 'var(--sfd-text-secondary)', fontSize: '12px' }, text: f.personastate === 0 ? formatRelativeTime(f.lastlogoff) : '-' })
+            ]);
+            tbody.appendChild(h('tr', {
+                class: 'sfd-tbl-clickable',
+                onClick: (e) => { if (e.target.closest('.sfd-copy-btn')) return; window.open(`https://steamcommunity.com/profiles/${f.steamid}`, '_blank'); }
+            }, [avatarCol, vacCol, statusCol, countryCol, steamidCol, daysCol, lastOnlineCol]));
+        });
+        updatePaginationControls(state.modalFiltered.length);
+    }
+
+    function updatePaginationControls(totalItems) {
+        const totalPages = Math.ceil(totalItems / state.modalPageSize) || 1;
+        document.getElementById('sfd-pg-info').textContent = `第 ${state.modalPage} / ${totalPages} 页`;
+        document.getElementById('sfd-pg-prev').disabled = state.modalPage <= 1;
+        document.getElementById('sfd-pg-next').disabled = state.modalPage >= totalPages;
+    }
+
+    function changePage(direction) {
+        const totalPages = Math.ceil(state.modalFiltered.length / state.modalPageSize) || 1;
+        const newPage = state.modalPage + direction;
+        if (newPage >= 1 && newPage <= totalPages) { state.modalPage = newPage; renderModalTable(); }
+    }
+
+    function switchStateLoading(loading) {
+        state.isLoading = loading;
+        const btn = document.getElementById('sfd-fetch-btn');
+        if (btn) btn.disabled = loading;
+        const vacBtn = document.getElementById('sfd-vac-btn');
+        if (vacBtn) vacBtn.disabled = loading;
+        const lvlBtn = document.getElementById('sfd-level-btn');
+        if (lvlBtn) lvlBtn.disabled = loading;
+        renderActiveTab();
+    }
+
+    // ==================== 数据同步并调用主逻辑 ====================
+    async function startDataProcess() {
+        const apiKey = storage.getApiKey();
+        const steamId = storage.getSteamId() || detectCurrentSteamId();
+        if (!apiKey || !steamId) { alert('API Key or SteamID invalid.'); return; }
+
+        switchStateLoading(true);
+        setStatusText(t('fetching'));
+        const bpWrap = document.getElementById('sfd-bottom-progress-wrap');
+        const bpBar = document.getElementById('sfd-bottom-progress');
+        if (bpWrap) bpWrap.style.display = '';
+        if (bpBar) bpBar.style.width = '0%';
+        try {
+            const data = await fetchAllData(apiKey, steamId, (curr, total) => {
+                const pct = Math.min(100, Math.round((curr / total) * 100));
+                if (bpBar) bpBar.style.width = pct + '%';
+                setStatusText(t('fetchingDetail').replace('{current}', curr).replace('{total}', total));
+            });
+            if (bpBar) bpBar.style.width = '100%';
+            state.friendsData = data.friends;
+            state.ownProfile = data.own;
+            storage.setCachedData(data.friends);
+            if (data.own) storage.setCachedOwn(data.own);
+            applyPanelFiltersAndSort();
+            applyModalFiltersAndSort();
+            setStatusText(t('fetchSuccess').replace('{total}', data.friends.length));
+            applyPageEnhancements(data.friends);
+            loadVACFromCache();
+            loadLevelFromCache();
+        } catch (e) {
+            console.error('[SFD] Error fetching data:', e);
+            setStatusText(t('fetchFailed').replace('{msg}', e.message));
+        } finally {
+            state.isLoading = false;
+            setTimeout(() => { if (bpWrap) bpWrap.style.display = 'none'; if (bpBar) bpBar.style.width = '0%'; }, 1500);
+            renderActiveTab();
+        }
+    }
+
+    // ==================== Steam 好友卡片 DOM 注入增强 ====================
+    function applyPageEnhancements(friendsData) {
+        const dataMap = new Map(friendsData.map(d => [d.steamid, d]));
+        const friendBlocks = document.querySelectorAll('.friend_block_v2[data-steamid]');
+        let count = 0;
+        friendBlocks.forEach(block => {
+            const old = block.querySelector('.sfd-enhanced-block');
+            if (old) old.remove();
+            const sid = block.getAttribute('data-steamid');
+            const f = dataMap.get(sid);
+            if (!f) return;
+            const hasGame = !!f.gameextrainfo;
+            const stateCls = getPersonaStateClass(f.personastate, hasGame);
+
+            // 等级 → 名字前面
+            const levelBadge = f.level ? `<span class="sfd-name-tag-level" title="Steam Lv.${f.level}">${f.level}</span>` : '';
+            const nameTags = `<span class="sfd-name-tags">${f.country_name ? `<span class="sfd-name-tag-country" title="${f.country_name}">${f.country_flag}</span>` : ''}${f.friend_days_text ? `<span class="sfd-name-tag-days ${f.friend_days_class || ''}" title="${t('friendSince').replace('{date}', formatDate(f.friend_since))}">🤝${f.friend_days_text}</span>` : ''}</span>`;
+
+            // 在线状态 → 下方独立块
+            const statusBlock = h('div', { class: 'sfd-enhanced-block' }, [
+                ...(hasGame || f.personastate !== 0 ? [h('span', {
+                    class: `sfd-etag sfd-etag-status ${stateCls}`,
+                    text: hasGame ? `🎮 ${f.gameextrainfo}` : getPersonaStateText(f.personastate)
+                })] : [])
+            ]);
+
+            const contentBlock = block.querySelector('.friend_block_content');
+            if (contentBlock) {
+                // 清理旧元素
+                const oldTags = contentBlock.querySelector('.sfd-name-tags');
+                if (oldTags) oldTags.remove();
+                const oldBlock = contentBlock.querySelector('.sfd-enhanced-block');
+                if (oldBlock) oldBlock.remove();
+
+                // 清理盾牌（可能在 contentBlock 或父级 friend_block_v2 上）
+                const oldShield1 = contentBlock.querySelector('.sfd-vac-shield-page');
+                if (oldShield1) oldShield1.remove();
+                const oldShield2 = block.querySelector(':scope > .sfd-vac-shield-page');
+                if (oldShield2) oldShield2.remove();
+                const avatarEl = block.querySelector('.player_avatar');
+                if (avatarEl) {
+                    const oldLevel = avatarEl.querySelector('.sfd-name-tag-level');
+                    if (oldLevel) oldLevel.remove();
+                }
+
+                // VAC 盾牌 → friend_block_v2 上（与 renderVACShieldOnPage 一致）
+                block.style.position = 'relative';
+                block.classList.remove('sfd-card-clean', 'sfd-card-banned');
+                block.classList.add(f.vac_banned ? 'sfd-card-banned' : 'sfd-card-clean');
+                block.insertAdjacentHTML('beforeend', getVACShieldHTML(f.vac_banned, f.vac_days_since_last_ban));
+
+                // 等级 → 头像左下角
+                if (avatarEl && levelBadge) {
+                    avatarEl.style.position = 'relative';
+                    avatarEl.style.overflow = 'visible';
+                    avatarEl.insertAdjacentHTML('beforeend', levelBadge);
+                }
+                const brEl = contentBlock.querySelector('br');
+                if (brEl) brEl.insertAdjacentHTML('beforebegin', nameTags);
+                else contentBlock.insertAdjacentHTML('beforeend', nameTags);
+
+                // 在线状态 → 下方
+                const smallText = contentBlock.querySelector('.friend_small_text');
+                if (smallText) smallText.after(statusBlock);
+                else contentBlock.appendChild(statusBlock);
+                count++;
+            }
+
+            // 好友卡片点击 → 新标签打开
+            const overlay = block.querySelector('a.selectable_overlay[href]');
+            if (overlay) {
+                overlay.removeAttribute('onclick');
+                overlay.setAttribute('target', '_blank');
+                overlay.setAttribute('rel', 'noopener');
+            }
+        });
+        console.log(`[SFD] Enhanced ${count} friend blocks in page.`);
+    }
+
+    // ==================== 家庭组数据获取与缓存 ====================
+    let _cachedWebApiToken = null;
+
+    function getAccessTokenSync() {
+        // 同步方式: 尝试从当前页面直接获取 (store.steampowered.com 有效)
+        try {
+            const appConfig = document.getElementById('application_config');
+            if (appConfig) {
+                const storeConfig = JSON.parse(appConfig.getAttribute('data-store_user_config') || '{}');
+                if (storeConfig.webapi_token) return storeConfig.webapi_token;
+            }
+        } catch (e) { /* ignore */ }
+        try {
+            const m = document.documentElement.innerHTML.match(/"webapi_token"\s*:\s*"([^"]+)"/);
+            if (m && m[1]) return m[1];
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+
+    function fetchWebApiTokenFromStore() {
+        // 跨域方式: 通过 GM_xmlhttpRequest 请求 store.steampowered.com 提取 webapi_token
+        return new Promise((resolve) => {
+            if (_cachedWebApiToken) { resolve(_cachedWebApiToken); return; }
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url: 'https://store.steampowered.com/',
+                timeout: 10000,
+                onload(resp) {
+                    try {
+                        const html = resp.responseText;
+                        // 从 application_config 提取
+                        const m1 = html.match(/id="application_config"[^>]*data-store_user_config="([^"]*)"/);
+                        if (m1 && m1[1]) {
+                            const decoded = m1[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+                            const config = JSON.parse(decoded);
+                            if (config.webapi_token) {
+                                _cachedWebApiToken = config.webapi_token;
+                                resolve(config.webapi_token);
+                                return;
+                            }
+                        }
+                        // 备选: 直接正则匹配
+                        const m2 = html.match(/"webapi_token"\s*:\s*"([^"]+)"/);
+                        if (m2 && m2[1]) {
+                            _cachedWebApiToken = m2[1];
+                            resolve(m2[1]);
+                            return;
+                        }
+                    } catch (e) {
+                        console.error('[SFD] parse store page error:', e);
+                    }
+                    resolve(null);
+                },
+                onerror() { resolve(null); },
+                ontimeout() { resolve(null); }
+            });
+        });
+    }
+
+    async function getAccessToken() {
+        // 优先: 当前页面直接获取
+        const syncToken = getAccessTokenSync();
+        if (syncToken) return syncToken;
+        // 其次: 跨域请求 store.steampowered.com
+        const storeToken = await fetchWebApiTokenFromStore();
+        if (storeToken) return storeToken;
+        // 最后: 使用用户配置的 API Key
+        const apiKey = storage.getApiKey();
+        return apiKey || null;
+    }
+
+    async function fetchFamilyInfo(authToken) {
+        try {
+            const data = await requestSteamAPI(
+                `https://api.steampowered.com/IFamilyGroupsService/GetFamilyGroupForUser/v1/?access_token=${authToken}&include_family_group_response=true`
+            );
+            if (data && data.response && data.response.family_group) {
+                const resp = data.response;
+                const fg = resp.family_group;
+                const members = fg.members || [];
+                // 获取成员用户名
+                const nameMap = {};
+                if (members.length > 0) {
+                    const steamids = members.map(m => m.steamid);
+                    const batchSize = 100;
+                    for (let i = 0; i < steamids.length; i += batchSize) {
+                        const batch = steamids.slice(i, i + batchSize);
+                        const params = batch.map((sid, idx) => `steamids[${idx}]=${sid}`).join('&');
+                        try {
+                            const pData = await requestSteamAPI(
+                                `https://api.steampowered.com/IPlayerService/GetPlayerLinkDetails/v1/?access_token=${authToken}&${params}`
+                            );
+                            if (pData && pData.response && pData.response.accounts) {
+                                pData.response.accounts.forEach(acc => {
+                                    if (acc.public_data) {
+                                        const sid = acc.public_data.steamid || acc.steamid;
+                                        if (sid && acc.public_data.persona_name) {
+                                            nameMap[sid] = acc.public_data.persona_name;
+                                        }
+                                    }
+                                });
+                            }
+                        } catch (e) { /* ignore */ }
+                    }
+                }
+                const familyInfo = {
+                    family_groupid: resp.family_groupid,
+                    family_name: fg.name || 'Steam Family',
+                    family_member: members.map(m => ({
+                        steamid: m.steamid,
+                        userName: nameMap[m.steamid] || 'ID:' + m.steamid.slice(-4),
+                        role: m.role
+                    })),
+                    steamIdtoName: nameMap
+                };
+                return familyInfo;
+            }
+        } catch (e) {
+            console.error('[SFD] fetchFamilyInfo error:', e);
+        }
+        return null;
+    }
+
+    async function fetchFamilyGameList(authToken, familyGroupId) {
+        try {
+            const data = await requestSteamAPI(
+                `https://api.steampowered.com/IFamilyGroupsService/GetSharedLibraryApps/v1/?access_token=${authToken}&family_groupid=${familyGroupId}&include_own=true&include_excluded=false&include_non_games=false`
+            );
+            if (data && data.response && data.response.apps) {
+                const gameList = [];
+                const gameInfo = {};
+                data.response.apps.forEach(app => {
+                    if (app.exclude_reason === 0) {
+                        gameList.push(app.appid);
+                        gameInfo[app.appid] = {
+                            name: app.name,
+                            owners: app.owner_steamids || [],
+                            time: app.rt_time_acquired || 0,
+                            icon_hash: app.img_icon_hash || ''
+                        };
+                    }
+                });
+                gameList.sort((a, b) => (gameInfo[b].time || 0) - (gameInfo[a].time || 0));
+                return { GameList: gameList, GameInfo: gameInfo };
+            }
+        } catch (e) {
+            console.error('[SFD] fetchFamilyGameList error:', e);
+        }
+        return null;
+    }
+
+    async function loadFamilyData(steamid, forceRefresh = false) {
+        // 先检查缓存
+        if (!forceRefresh) {
+            const cached = storage.getFamilyCache();
+            if (cached && cached.steamid === steamid && Date.now() - cached.timestamp < 86400000) {
+                state.familyInfo = cached.familyInfo;
+                state.familyGameList = cached.familyGameList;
+                return true;
+            }
+        }
+        // 获取鉴权 token (异步: 优先跨域获取 webapi_token，其次使用 API Key)
+        const authToken = await getAccessToken();
+        if (!authToken) {
+            console.warn('[SFD] No auth token available for family data');
+            return false;
+        }
+        state.familyLoading = true;
+        try {
+            const familyInfo = await fetchFamilyInfo(authToken);
+            if (!familyInfo) return false;
+            state.familyInfo = familyInfo;
+            const gameList = await fetchFamilyGameList(authToken, familyInfo.family_groupid);
+            if (gameList) {
+                state.familyGameList = gameList;
+                // 缓存
+                storage.setFamilyCache({
+                    steamid,
+                    familyInfo,
+                    familyGameList: gameList,
+                    timestamp: Date.now()
+                });
+                return true;
+            }
+        } catch (e) {
+            console.error('[SFD] loadFamilyData error:', e);
+        } finally {
+            state.familyLoading = false;
+        }
+        return false;
+    }
+
+    function formatTimestamp(ts) {
+        if (!ts) return '-';
+        const d = new Date(ts * 1000);
+        if (locale === 'zh-CN') {
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        }
+        return d.toLocaleDateString('en-US');
+    }
+
+    // ==================== 家庭组浮窗 ====================
+    let familyPopupEl = null;
+
+    function showFamilyPopup(steamid, event) {
+        state.familyPopupSteamid = steamid;
+        state.familyActiveTab = 'chart';
+        state.familyDyamicPage = 1;
+
+        if (!familyPopupEl) {
+            familyPopupEl = h('div', { class: 'sfd-family-popup', id: 'sfd-family-popup' }, [
+                h('div', { class: 'sfd-family-header' }, [
+                    h('h3', { html: `${ICONS.family} ${locale === 'zh-CN' ? '家庭组' : 'Family Group'}` }),
+                    h('div', { class: 'sfd-family-header-actions' }, [
+                        h('button', { class: 'sfd-family-refresh', html: ICONS.refresh, title: locale === 'zh-CN' ? '刷新数据' : 'Refresh', onClick: () => { loadFamilyData(state.familyPopupSteamid, true).then(ok => { if (ok) renderFamilyPopup(); }); } }),
+                        h('button', { class: 'sfd-header-btn sfd-header-btn-close', html: ICONS.close, onClick: () => familyPopupEl.classList.remove('sfd-show') })
+                    ])
+                ]),
+                h('div', { class: 'sfd-family-content', id: 'sfd-family-content' })
+            ]);
+            document.body.appendChild(familyPopupEl);
+
+            // 点击外部关闭浮窗
+            const familyOutsideClick = (e) => {
+                if (familyPopupEl.classList.contains('sfd-show') && !familyPopupEl.contains(e.target) && !e.target.closest('.sfd-family-trigger-btn')) {
+                    familyPopupEl.classList.remove('sfd-show');
+                }
+            };
+            document.addEventListener('mousedown', familyOutsideClick, true);
+            state.disposers.push(() => document.removeEventListener('mousedown', familyOutsideClick, true));
+
+            familyPopupEl.addEventListener('wheel', (e) => {
+                const scrollable = e.target.closest('.sfd-family-content, .sfd-family-game-list');
+                if (scrollable) {
+                    const { scrollTop, scrollHeight, clientHeight } = scrollable;
+                    const atTop = e.deltaY < 0 && scrollTop <= 0;
+                    const atBottom = e.deltaY > 0 && scrollTop + clientHeight >= scrollHeight;
+                    if (!atTop && !atBottom) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        scrollable.scrollTop += e.deltaY;
+                    }
+                }
+            }, { passive: false });
+
+            // 使浮窗可拖动
+            makeDraggable(familyPopupEl, familyPopupEl.querySelector('.sfd-family-header'));
+        }
+
+        // 定位浮窗 — 窗口居中
+        const winW = window.innerWidth;
+        const winH = window.innerHeight;
+        const popupW = 520;
+        let left = Math.max(10, (winW - popupW) / 2);
+        let top = Math.max(10, Math.min(winH * 0.08, (winH - 560) / 2));
+        familyPopupEl.style.left = left + 'px';
+        familyPopupEl.style.top = top + 'px';
+        familyPopupEl.classList.add('sfd-show');
+
+        // 加载数据并渲染
+        const content = familyPopupEl.querySelector('#sfd-family-content');
+        content.innerHTML = `<div class="sfd-family-loading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>${locale === 'zh-CN' ? '正在加载家庭组数据…' : 'Loading family data…'}</span></div>`;
+
+        loadFamilyData(steamid).then(ok => {
+            if (ok) renderFamilyPopup();
+            else {
+                content.innerHTML = `<div class="sfd-family-empty">${locale === 'zh-CN' ? '无法获取家庭组数据，请确保：<br>1. 已在脚本设置中配置 Steam Web API Key<br>2. 已登录 Steam 商店 (store.steampowered.com)' : 'Failed to load family data. Please ensure:<br>1. Steam Web API Key is configured in Settings<br>2. You are logged into Steam Store (store.steampowered.com)'}</div>`;
+            }
+        });
+    }
+
+    function renderFamilyPopup() {
+        if (!familyPopupEl || !state.familyInfo || !state.familyGameList) return;
+        const fi = state.familyInfo;
+        const gl = state.familyGameList;
+        const totalGames = gl.GameList.length;
+        const memberCount = fi.family_member.length;
+        const avgGames = totalGames > 0 && memberCount > 0 ? Math.round(totalGames / memberCount) : 0;
+        let singleOwnerCount = 0;
+        for (let key in gl.GameInfo) {
+            if (gl.GameInfo[key].owners.length === 1) singleOwnerCount++;
+        }
+
+        const content = familyPopupEl.querySelector('#sfd-family-content');
+
+        // 头部信息
+        const infoBar = h('div', { class: 'sfd-family-info-bar' }, [
+            h('div', { class: 'sfd-family-icon-wrap', html: ICONS.family }),
+            h('div', { class: 'sfd-family-info-detail' }, [
+                h('div', { class: 'sfd-family-info-name', text: fi.family_name }),
+                h('div', { class: 'sfd-family-info-sub', text: `${locale === 'zh-CN' ? 'Steam 家庭组' : 'Steam Family'} · ${memberCount} ${locale === 'zh-CN' ? '名成员' : 'members'} · ${totalGames} ${locale === 'zh-CN' ? '个共享游戏' : 'shared games'}` })
+            ])
+        ]);
+
+        // 统计卡片
+        const stats = h('div', { class: 'sfd-family-stats' }, [
+            h('div', { class: 'sfd-family-stat-card' }, [
+                h('div', { class: 'sfd-family-stat-val', text: String(totalGames) }),
+                h('div', { class: 'sfd-family-stat-lbl', text: locale === 'zh-CN' ? '共享游戏总数' : 'Total Shared' })
+            ]),
+            h('div', { class: 'sfd-family-stat-card' }, [
+                h('div', { class: 'sfd-family-stat-val', text: String(singleOwnerCount) }),
+                h('div', { class: 'sfd-family-stat-lbl', text: locale === 'zh-CN' ? '独占贡献游戏' : 'Exclusive' })
+            ]),
+            h('div', { class: 'sfd-family-stat-card' }, [
+                h('div', { class: 'sfd-family-stat-val', text: String(avgGames) }),
+                h('div', { class: 'sfd-family-stat-lbl', text: locale === 'zh-CN' ? '人均贡献数' : 'Avg/Member' })
+            ])
+        ]);
+
+        // 标签页切换
+        const tabs = h('div', { class: 'sfd-family-tabs' }, [
+            h('button', { class: `sfd-family-tab ${state.familyActiveTab === 'chart' ? 'active' : ''}`, html: ICONS.barChart, onClick: () => { state.familyActiveTab = 'chart'; renderFamilyPopup(); } }, [h('span', { text: locale === 'zh-CN' ? '贡献分布' : 'Distribution' })]),
+            h('button', { class: `sfd-family-tab ${state.familyActiveTab === 'dynamic' ? 'active' : ''}`, html: ICONS.activity, onClick: () => { state.familyActiveTab = 'dynamic'; renderFamilyPopup(); } }, [h('span', { text: locale === 'zh-CN' ? '家庭组动态' : 'Activity' })])
+        ]);
+
+        // 标签页内容
+        let tabContent;
+        if (state.familyActiveTab === 'chart') {
+            tabContent = renderFamilyChartTab();
+        } else {
+            tabContent = renderFamilyDynamicTab();
+        }
+
+        content.innerHTML = '';
+        content.appendChild(infoBar);
+        content.appendChild(stats);
+        content.appendChild(tabs);
+
+        const tabPanel = h('div', { class: 'sfd-family-tab-panel active' });
+        tabPanel.appendChild(tabContent);
+        content.appendChild(tabPanel);
+
+        // 渲染图表
+        if (state.familyActiveTab === 'chart') {
+            setTimeout(() => renderFamilyChart(), 50);
+        }
+    }
+
+    function renderFamilyChartTab() {
+        const wrap = h('div', { class: 'sfd-family-chart-wrap', id: 'sfd-family-chart-wrap' }, [
+            h('div', { style: { fontSize: '14px', fontWeight: '700', color: '#c7d5e0', textAlign: 'center', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid rgba(102,192,244,0.15)' }, text: locale === 'zh-CN' ? '家庭库贡献分布图' : 'Family Library Contribution' }),
+            h('svg', { id: 'sfd-family-svg', style: { width: '100%', maxWidth: '480px', margin: '0 auto', display: 'block' } })
+        ]);
+        return wrap;
+    }
+
+    function buildStackedBarSvg(fi, gl) {
+        if (!fi || !gl) return '';
+        const members = fi.family_member;
+        const memberCount = members.length;
+        if (memberCount === 0) return '';
+
+        // 配色方案 — 纯色，参考 License 脚本风格
+        const colors = ['#06cfbe', '#54a0ff', '#ff9f43', '#2ed573', '#ff6b6b', '#a29bfe', '#ffcd56'];
+        // 图例标签：按拥有者数量分层
+        const legendLabels = [];
+        for (let i = 0; i < memberCount; i++) {
+            const ci = memberCount - i - 1;
+            legendLabels[i] = {
+                label: i === memberCount - 1 ? (locale === 'zh-CN' ? '单独贡献' : 'Exclusive') : `${memberCount - i}${locale === 'zh-CN' ? '人共同贡献' : '-person shared'}`,
+                color: colors[ci % colors.length]
+            };
+        }
+
+        // 计算每个成员每层的数据
+        const layerData = Array.from({ length: memberCount }, () => new Array(memberCount).fill(0));
+        let maxValue = 0;
+
+        for (let key in gl.GameInfo) {
+            const game = gl.GameInfo[key];
+            const ownerCount = game.owners.length;
+            const dsIdx = memberCount - ownerCount; // 层索引
+            if (dsIdx >= 0 && dsIdx < memberCount) {
+                game.owners.forEach(owner => {
+                    const mIdx = members.findIndex(m => m.steamid === owner);
+                    if (mIdx !== undefined && mIdx >= 0) {
+                        layerData[dsIdx][mIdx]++;
+                        maxValue = Math.max(maxValue, layerData[dsIdx][mIdx]);
+                    }
+                });
+            }
+        }
+
+        // SVG 尺寸参数
+        const svgW = 460, svgH = 300;
+        const pL = 50, pR = 20, pT = 20, pB = 45;
+        const cW = svgW - pL - pR;
+        const cH = svgH - pT - pB;
+        const gap = Math.max(cW / memberCount, 50);
+        const barW = Math.min(Math.max(gap * 0.55, 24), 44);
+
+        // 网格线 + Y轴刻度
+        const gridLines = [];
+        const gridCount = 5;
+        for (let i = 0; i <= gridCount; i++) {
+            const v = Math.round(maxValue / gridCount * i);
+            const y = pT + cH - (cH * i / gridCount);
+            gridLines.push(`<line x1="${pL}" y1="${y}" x2="${pR + cW}" y2="${y}" stroke="rgba(255,255,255,0.07)" />`);
+            gridLines.push(`<text x="${pL - 8}" y="${y + 4}" text-anchor="end" fill="#8a9ba8" font-size="11">${v}</text>`);
+        }
+
+        // 堆叠柱状条
+        let bars = '';
+        let labelEls = '';
+
+        members.forEach((member, i) => {
+            const cx = pL + gap * i + gap / 2;
+            let sh = 0; // 已堆叠高度
+
+            // 从底部到顶部绘制各层（先单独贡献在最底，多人共享在顶部）
+            for (let lIdx = 0; lIdx < memberCount; lIdx++) {
+                const n = layerData[lIdx][i];
+                if (n <= 0) continue;
+                const ht = maxValue ? (n / maxValue) * cH : 0;
+                const y = pT + cH - sh - ht;
+                const col = legendLabels[lIdx].color;
+                bars += `<rect x="${cx - barW / 2}" y="${y}" width="${barW}" height="${ht}" fill="${col}" opacity=".88" rx="3"><title>${member.userName} · ${legendLabels[lIdx].label}: ${n}</title></rect>`;
+                sh += ht;
+            }
+
+            // X轴成员名标签
+            labelEls += `<text x="${cx}" y="${pT + cH + 16}" text-anchor="middle" fill="#94a3b8" font-size="11" style="pointer-events:none">${member.userName}</text>`;
+        });
+
+        // 底部基线
+        const baseLine = `<line x1="${pL}" y1="${pT + cH}" x2="${pR + cW}" y2="${pT + cH}" stroke="rgba(255,255,255,.13)" />`;
+
+        // 图例
+        const legendHtml = '<div class="sfd-family-legend-wrap" style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(102,192,244,0.12)">'
+            + legendLabels.map(l => `<span style="display:flex;align-items:center;gap:5px;font-size:11px;color:#94a3b8"><span style="width:12px;height:12px;border-radius:3px;background:${l.color};display:inline-block"></span>${l.label}</span>`).join('')
+            + '</div>';
+
+        // 组合 SVG 字符串
+        const svgStr = `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}">${gridLines.join('')}${bars}${labelEls}${baseLine}</svg>`;
+        const chartContainer = document.getElementById('sfd-family-chart-wrap');
+        if (chartContainer) {
+            const oldSvg = chartContainer.querySelector('#sfd-family-svg');
+            const oldLegend = chartContainer.querySelector('.sfd-family-legend-wrap');
+            if (oldSvg) oldSvg.remove();
+            if (oldLegend) oldLegend.remove();
+            chartContainer.insertAdjacentHTML('beforeend', svgStr);
+            chartContainer.insertAdjacentHTML('beforeend', legendHtml);
+        }
+    }
+
+    function renderFamilyChart() {
+        buildStackedBarSvg(state.familyInfo, state.familyGameList);
+    }
+
+    function renderFamilyDynamicTab() {
+        const fi = state.familyInfo;
+        const gl = state.familyGameList;
+        if (!fi || !gl) return h('div', { class: 'sfd-family-empty', text: locale === 'zh-CN' ? '无数据' : 'No data' });
+
+        const totalGames = gl.GameList.length;
+        const pageSize = state.familyDynamicPageSize;
+        const totalPages = Math.max(1, Math.ceil(totalGames / pageSize));
+        let page = state.familyDyamicPage;
+        if (page > totalPages) page = totalPages;
+        if (page < 1) page = 1;
+        state.familyDyamicPage = page;
+
+        const start = (page - 1) * pageSize;
+        const end = Math.min(start + pageSize, totalGames);
+        const pageGames = gl.GameList.slice(start, end);
+        const lastScanTime = Date.now() / 1000; // 使用当前时间作为参考
+
+        const listWrap = h('div', { class: 'sfd-family-game-list' });
+
+        pageGames.forEach(appid => {
+            const gameInfo = gl.GameInfo[appid];
+            if (!gameInfo) return;
+            const isExclusive = gameInfo.owners.length === 1;
+            const ocColors = ['#06cfbe','#54a0ff','#ff9f43','#2ed573','#ff6b6b','#a29bfe','#ffcd56'];
+            const ocColor = ocColors[Math.min(gameInfo.owners.length - 1, ocColors.length - 1)];
+            const isNew = (lastScanTime - gameInfo.time < 2592000) && isExclusive;
+            const ownerNames = gameInfo.owners.map(sid => fi.steamIdtoName[sid] || sid).join(', ');
+            const purchaser = gameInfo.owners.length > 0 ? gameInfo.owners.map(sid => fi.steamIdtoName[sid] || 'ID:' + sid.slice(-4)).join(', ') : '-';
+
+            const item = h('div', { class: 'sfd-family-game-item', style: { borderLeft: `3px solid ${ocColor}`, background: ocColor + '0d' } }, [
+                h('img', {
+                    class: 'sfd-family-game-icon',
+                    src: `https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/${appid}/${gameInfo.icon_hash}.jpg`,
+                    loading: 'lazy',
+                    onerror: 'this.style.display="none"'
+                }),
+                h('div', { class: 'sfd-family-game-info' }, [
+                    h('a', {
+                        class: 'sfd-family-game-name',
+                        href: `https://store.steampowered.com/app/${appid}`,
+                        target: '_blank',
+                        text: gameInfo.name
+                    }),
+                    ...(isNew ? [h('span', { class: 'sfd-family-game-new', text: 'NEW' })] : []),
+                    h('div', { class: 'sfd-family-game-meta' }, [
+                        h('span', { class: 'sfd-family-game-time', text: formatTimestamp(gameInfo.time) }),
+                        h('span', { class: 'sfd-family-game-owners', text: `${locale === 'zh-CN' ? '购买者' : 'Purchaser'}: ${purchaser}`, title: ownerNames })
+                    ])
+                ]),
+                h('span', {
+                    class: 'sfd-family-game-owncount',
+                    text: `${gameInfo.owners.length} ${locale === 'zh-CN' ? '人' : ''}`,
+                    style: { color: ocColor, fontWeight: '700' },
+                    title: isExclusive ? (locale === 'zh-CN' ? '独占贡献' : 'Exclusive') : (locale === 'zh-CN' ? '共同拥有' : 'Shared')
+                })
+            ]);
+            listWrap.appendChild(item);
+        });
+
+        // 分页导航
+        const nav = h('div', { class: 'sfd-family-page-nav' }, [
+            h('button', { class: 'sfd-family-page-btn', text: '«', disabled: page <= 1, onClick: () => { state.familyDyamicPage = 1; renderFamilyPopup(); } }),
+            h('button', { class: 'sfd-family-page-btn', text: locale === 'zh-CN' ? '上一页' : 'Prev', disabled: page <= 1, onClick: () => { state.familyDyamicPage = page - 1; renderFamilyPopup(); } }),
+            h('span', { class: 'sfd-family-page-info', text: `${page}/${totalPages}` }),
+            h('button', { class: 'sfd-family-page-btn', text: locale === 'zh-CN' ? '下一页' : 'Next', disabled: page >= totalPages, onClick: () => { state.familyDyamicPage = page + 1; renderFamilyPopup(); } }),
+            h('button', { class: 'sfd-family-page-btn', text: '»', disabled: page >= totalPages, onClick: () => { state.familyDyamicPage = totalPages; renderFamilyPopup(); } })
+        ]);
+
+        const container = h('div');
+        container.appendChild(listWrap);
+        container.appendChild(nav);
+        return container;
+    }
+
+    // ==================== 过滤与排序算法 ====================
+    function applyPanelFiltersAndSort() {
+        let list = [...state.friendsData];
+        if (state.searchQuery) {
+            const q = state.searchQuery;
+            list = list.filter(f =>
+                (f.personaname && f.personaname.toLowerCase().includes(q)) ||
+                (f.country_name && f.country_name.toLowerCase().includes(q)) ||
+                (f.loccountrycode && f.loccountrycode.toLowerCase().includes(q))
+            );
+        }
+        sortHelper(list, state.sortBy);
+        state.filteredFriends = list;
+    }
+
+    function applyModalFiltersAndSort() {
+        let list = [...state.friendsData];
+        if (state.modalSearch) {
+            const q = state.modalSearch;
+            list = list.filter(f =>
+                (f.personaname && f.personaname.toLowerCase().includes(q)) ||
+                (f.country_name && f.country_name.toLowerCase().includes(q)) ||
+                (f.loccountrycode && f.loccountrycode.toLowerCase().includes(q)) ||
+                (f.steamid && f.steamid.includes(q))
+            );
+        }
+        if (state.modalStatusFilter === 'online') list = list.filter(f => f.personastate > 0);
+        else if (state.modalStatusFilter === 'offline') list = list.filter(f => f.personastate === 0);
+        else if (state.modalStatusFilter === 'ingame') list = list.filter(f => !!f.gameextrainfo);
+        sortHelper(list, state.modalSortBy);
+        state.modalFiltered = list;
+    }
+
+    function sortHelper(list, method) {
+        const getWeight = (x) => { if (x.gameextrainfo) return 100; if (x.personastate > 0) return 80; return 0; };
+        list.sort((a, b) => {
+            switch (method) {
+                case 'days-desc': return b.friend_days - a.friend_days;
+                case 'days-asc': return a.friend_days - b.friend_days;
+                case 'status-desc': {
+                    const wA = getWeight(a), wB = getWeight(b);
+                    if (wA !== wB) return wB - wA;
+                    if (wA === 0) return b.lastlogoff - a.lastlogoff;
+                    return b.friend_days - a.friend_days;
+                }
+                case 'name-asc': return a.personaname.localeCompare(b.personaname, locale === 'zh-CN' ? 'zh' : 'en');
+                case 'name-desc': return b.personaname.localeCompare(a.personaname, locale === 'zh-CN' ? 'zh' : 'en');
+                case 'country-asc': {
+                    const na = a.country_name || a.loccountrycode || '\uFFFF';
+                    const nb = b.country_name || b.loccountrycode || '\uFFFF';
+                    return na.localeCompare(nb, locale === 'zh-CN' ? 'zh' : 'en');
+                }
+                case 'country-desc': {
+                    const na = a.country_name || a.loccountrycode || '\u0000';
+                    const nb = b.country_name || b.loccountrycode || '\u0000';
+                    return nb.localeCompare(na, locale === 'zh-CN' ? 'zh' : 'en');
+                }
+                default: return 0;
+            }
+        });
+    }
+
+    // ==================== 页脚状态管理 ====================
+    function setStatusText(txt) {
+        const el = document.getElementById('sfd-status-txt');
+        if (el) el.textContent = txt;
+    }
+
+    function updateFooterStatus() {
+        const statsEl = document.getElementById('sfd-stats-txt');
+        if (!statsEl) return;
+        statsEl.textContent = (state.activeTab === 'friends' && state.friendsData.length)
+            ? t('footerCount').replace('{count}', state.filteredFriends.length) : '';
+        // 同步更新 VAC 状态到 footer 中
+        updateVACStatus();
+    }
+
+    // ==================== 拖动逻辑 ====================
+    function makeDraggable(el, handle) {
+        let isDragging = false, startX, startY, startLeft, startTop;
+        handle.addEventListener('mousedown', (e) => {
+            if (e.target.tagName === 'BUTTON' || e.target.closest('button')) return;
+            isDragging = true; startX = e.clientX; startY = e.clientY;
+            const rect = el.getBoundingClientRect();
+            startLeft = rect.left; startTop = rect.top;
+            e.preventDefault();
+        });
+        const onMove = (e) => {
+            if (!isDragging) return;
+            el.style.left = (startLeft + e.clientX - startX) + 'px';
+            el.style.top = (startTop + e.clientY - startY) + 'px';
+            el.style.right = 'auto';
+        };
+        const onUp = () => { isDragging = false; };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+        state.disposers.push(() => {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+        });
+    }
+
+    // ==================== 初始化与页面变动监听 ====================
+    function init() {
+        console.log(`%c[Steam 好友天数增强] v1.0 已启动`, 'color:#3b82f6;font-weight:bold;font-size:13px');
+        if (!window.location.pathname.includes('/friends')) return;
+        initUI();
+
+        const onKey = (e) => {
+            if (e.target.matches('input, select, textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+            if (e.key === 'Escape') {
+                if (familyPopupEl && familyPopupEl.classList.contains('sfd-show')) familyPopupEl.classList.remove('sfd-show');
+                else if (modalEl && modalEl.classList.contains('sfd-show')) modalEl.classList.remove('sfd-show');
+                else if (panelEl && panelEl.classList.contains('sfd-show')) panelEl.classList.remove('sfd-show');
+            }
+        };
+        document.addEventListener('keydown', onKey);
+        state.disposers.push(() => document.removeEventListener('keydown', onKey));
+
+        if (state.friendsData.length) {
+            setTimeout(() => applyPageEnhancements(state.friendsData), 1000);
+        }
+
+        // VAC 检查：先从缓存加载
+        const apiKey = storage.getApiKey();
+        if (apiKey) {
+            loadVACFromCache();
+            loadLevelFromCache();
+        }
+
+        const targetNode = document.querySelector('.profile_friends_list') || document.body;
+        const observer = new MutationObserver((mutationsList) => {
+            let shouldUpdate = false;
+            for (const mutation of mutationsList) {
+                if (mutation.type === 'childList') {
+                    const added = Array.from(mutation.addedNodes);
+                    if (added.some(node => node.nodeType === 1 && (node.classList.contains('friend_block_v2') || node.querySelector('.friend_block_v2')))) {
+                        shouldUpdate = true; break;
+                    }
+                }
+            }
+            if (shouldUpdate && state.friendsData.length) applyPageEnhancements(state.friendsData);
+        });
+        observer.observe(targetNode, { childList: true, subtree: true });
+        state.disposers.push(() => observer.disconnect());
+
+        window.addEventListener('beforeunload', () => {
+            state.disposers.forEach(d => d());
+            state.disposers = [];
+        });
+    }
+
+    init();
+})();

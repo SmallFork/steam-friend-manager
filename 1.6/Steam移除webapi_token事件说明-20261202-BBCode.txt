@@ -1,0 +1,88 @@
+[color=#666666]事件发现日期：2026 年 12 月 2 日[/color]
+[color=#666666]涉及脚本：S[/color][url=https://steamkit.cn/scripts/slc]team 许可分类器（2.6.4）[/url][color=#666666]、[/color][url=https://steamkit.cn/scripts/sfd]Steam 好友管理器（1.6.4 / 1.6.5）[/url]
+
+[k2]一、事件背景[/k2]
+
+12 月 2 日开始，陆续有用户反馈：昨天用着还好好的，今天绝版检查和家庭组突然全挂了，怎么刷新都不行。
+
+查下来原因很简单：Steam 在 12 月初的更新里，把藏在页面里的接口“钥匙”——[b]webapi_token[/b]——彻底删掉了，连换钥匙的通道也一并关了。
+
+这个 token 说白了就是第三方工具调用 Steam 部分官方接口（比如查游戏库、查家庭组）的通行证。Steam 自家页面早就换了新的数据通道，所以官方功能一点没受影响，倒下的全是第三方工具。
+
+[k2]二、失效的令牌获取通道[/k2]
+
+这个 token 之前有四条路可以拿到，这次更新后[b]四条路全堵死了[/b]：
+
+[attachimg]2489991[/attachimg]
+
+[table=98%,#f5f6f7]
+[tr][td][b]序号[/b][/td][td][b]获取通道[/b][/td][td][b]具体位置[/b][/td][td][b]失效表现[/b][/td][/tr]
+[tr][td]1[/td][td]商店页面内嵌[/td][td]藏在商店页面源码的 application_config 里[/td][td]所有商店页面都找不到了[/td][/tr]
+[tr][td]2[/td][td]社区个人资料页[/td][td]steamcommunity 个人主页、徽章页的 data-loyaltystore 元素[/td][td]整个元素没了[/td][/tr]
+[tr][td]3[/td][td]积分配置接口换取[/td][td]用登录会话请求 pointssummary/ajaxgetasyncconfig 换取[/td][td]请求被重定向到账户页，返回的是网页不是数据[/td][/tr]
+[tr][td]4[/td][td]商店首页 HTML 抓取[/td][td]从商店首页源码里正则搜索[/td][td]首页里也没有了[/td][/tr]
+[/table]
+
+四条路全断，意味着所有靠这个 token 的接口调用（查游戏库、查家庭组）都没法用了。
+
+[k2]三、受影响的功能[/k2]
+
+[table=98%,#f5f6f7]
+[tr][td][b]受影响功能[/b][/td][td][b]故障现象[/b][/td][/tr]
+[tr][td]许可分类器 · 绝版检查 / 绝版分析[/td][td]报“获取游戏库失败：未获取到 access_token”，没法对比你拥有的游戏[/td][/tr]
+[tr][td]好友管理器 · 家庭组 / 游戏库窗口[/td][td]点刷新进度条变红，一直拿不到数据[/td][/tr]
+[tr][td]SteamDB 官方浏览器扩展[/td][td]家庭组也坏了（应用数显示 0，控制台报 JSON 解析错误），到现在还没修好[/td][/tr]
+[/table]
+
+连 SteamDB 官方扩展都在同一时间挂了，说明这是 [b]Steam 官方的全球性改动[/b]——不是你账号的问题，不是网络的问题，更不是脚本写错了。
+
+[attachimg]2489992[/attachimg]
+
+[k2]四、适配方案[/k2]
+
+不过 Steam 自家的家庭管理页还是能正常拉数据的。抓包一看，官方现在走的是一条新通道——商店域名下的统一网关：
+
+[code]https://store.steampowered.com/um/<服务名>/<方法名>/?input_protobuf_encoded=...[/code]
+
+这条通道有两个关键点：
+
+[list=1]
+[*][b]完全不需要 webapi_token[/b]——登录 Cookie 本身就是凭证；
+[*][b]只能在商店域名下发起[/b]——浏览器会自动带上“同源”标记，脚本管理器的跨域请求伪造不了这个标记，硬跨域调用直接吃 403。
+[/list]
+
+两个脚本就是照这两点来适配的。
+
+[b]许可分类器（2.6.4）[/b]
+
+脚本本来就跑在商店的账户页面上，跟网关天然同源，直接用页面自己的 fetch 调用就行，一次请求拿全游戏库（请求编码跟官方页面的请求逐字节比对过）。另外留了两层保险：网关万一有问题，就从页面上已加载的许可表里直接抠游戏 ID（不发网络请求）；再不行才去试账户页老接口。
+
+[b]好友管理器（1.6.4 → 1.6.5）[/b]
+
+好友页在 steamcommunity 域名下，跨域调商店网关必 403，只能“借道”：
+
+[list=1]
+[*]脚本在商店页里也跑一个小桥接：用原生 fetch 拿家庭组数据，存进脚本管理器的共享存储；
+[*]好友页从共享存储读数据；
+[*]缓存过期或手动刷新时，好友页自动开一个商店家庭管理页完成同步，拿到数据后自己关掉。
+[/list]
+
+另外修的时候顺带解决了一个性能问题：许可数 1.5 万行以上的账号，恢复缓存会明显卡顿。原因是恢复时把所有行的 HTML 一次性读进内存（2.5 万行约 75MB），解析块又太大，主线程被堵死。现在改成了分块流式读取，内存占用恒定，库再大也不卡。
+
+[k2]五、用户操作建议[/k2]
+
+[list=1]
+[*]两个脚本更新到最新版就行，本地缓存不用清；
+[*]更新后还是失败的话，多半是 Steam 登录会话过期了，退出商店重新登录一下就好；
+[*]SteamDB 扩展的家庭组功能，只能等官方自己修了。
+[/list]
+
+[k2]六、致同类工具作者的技术备注[/k2]
+
+[list]
+[*]webapi_token 已经从商店页面和社区资料页（data-loyaltystore）里全部删掉，带 token 的老调用方式（IPlayerService/GetOwnedGames 等）全废；
+[*]新接口长这样：store.steampowered.com/um/Player/GetOwnedGames/、/um/FamilyGroups/GetFamilyGroupForUser/ 等，请求体是 protobuf（base64 编码后放在 input_protobuf_encoded 参数里），返回的也是 protobuf（application/octet-stream）；
+[*][b]steamid 字段必须用 varint 编码[/b]：照 proto 注释写成 fixed64 的话，服务端会因为 wire type 对不上把整个字段悄悄扔掉——HTTP 200 正常返回，就是没数据，这个坑极深；
+[*]没登录访问这些接口会重定向到商店首页 HTML；登录了但会话待续期会重定向到账户页 HTML——如果你的代码报“JSON 解析失败”，先看看自己拿到的是不是网页；
+[*]跨域（比如 steamcommunity 页面）调 /um/ 直接 403，必须老老实实在同源环境里发请求。
+[/list]
